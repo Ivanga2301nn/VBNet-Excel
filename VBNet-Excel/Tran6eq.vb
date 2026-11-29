@@ -548,6 +548,7 @@ Public Class Tran6eq
             '
             Dim arrKabelАlign As New List(Of CommonUtil.strKabelАlign)
             Dim blKabelАlign As CommonUtil.strKabelАlign
+
             Using acTrans As Transaction = acCurDb.TransactionManager.StartTransaction()
                 Dim Poz_nadpis As Double = 67.5
                 Dim Position_X As Double = 0
@@ -559,6 +560,120 @@ Public Class Tran6eq
                 Dim blkRecIdNow As ObjectId
                 Dim blkRecId_OB_Nasip As ObjectId
                 Dim attCol As AttributeCollection
+
+                Dim txtDolnaZona As String = "Пресята пръст/Пясък"
+
+                Select Case nastilkaVisibility
+                    Case "Тротоар"
+                        txtDolnaZona = "Пресята пръст/Пясък"
+
+                        ' Надпис "Тротоарна настилка"
+                        Point_Kabel = New Point3d(InsertPoint.X + Dyno, InsertPoint.Y - 40, 0.0)
+                        blkRecIdNow = cu.InsertBlock("Кабел", Point_Kabel, "EL__DIM", New Scale3d(scale, scale, scale))
+                        acBlkRef = DirectCast(acTrans.GetObject(blkRecIdNow, OpenMode.ForWrite), BlockReference)
+                        attCol = acBlkRef.AttributeCollection
+                        props = acBlkRef.DynamicBlockReferencePropertyCollection
+                        Position_X = 560
+                        Position_Y = 0
+                        For Each prop As DynamicBlockReferenceProperty In props
+                            If prop.ReadOnly Then Continue For
+                            Try
+                                If prop.PropertyName = "Position X" Then prop.Value = Position_X
+                                If prop.PropertyName = "Position Y" Then prop.Value = Position_Y
+                                If prop.PropertyName = "Visibility" Then prop.Value = strVisib
+                            Catch
+                            End Try
+                        Next
+                        For Each objID As ObjectId In attCol
+                            Dim acAttRef As AttributeReference = TryCast(acTrans.GetObject(objID, OpenMode.ForWrite), AttributeReference)
+                            If acAttRef IsNot Nothing Then
+                                acAttRef.TextString = If(acAttRef.Tag = "NA4IN_0", "Тротоарна настилка", "")
+                            End If
+                        Next
+                        cu.EditDynamicBlockReferenceKabel(blkRecIdNow)
+
+                        ' Надпис "Пясъчна подложка"
+                        Point_Kabel = New Point3d(InsertPoint.X + Dyno, InsertPoint.Y - 100, 0.0)
+                        blkRecIdNow = cu.InsertBlock("Кабел", Point_Kabel, "EL__DIM", New Scale3d(scale, scale, scale))
+                        acBlkRef = DirectCast(acTrans.GetObject(blkRecIdNow, OpenMode.ForWrite), BlockReference)
+                        attCol = acBlkRef.AttributeCollection
+                        props = acBlkRef.DynamicBlockReferencePropertyCollection
+                        Position_X = 560
+                        Position_Y = 0
+                        For Each prop As DynamicBlockReferenceProperty In props
+                            If prop.ReadOnly Then Continue For
+                            Try
+                                If prop.PropertyName = "Position X" Then prop.Value = Position_X
+                                If prop.PropertyName = "Position Y" Then prop.Value = Position_Y
+                                If prop.PropertyName = "Visibility" Then prop.Value = strVisib
+                            Catch
+                            End Try
+                        Next
+                        For Each objID As ObjectId In attCol
+                            Dim acAttRef As AttributeReference = TryCast(acTrans.GetObject(objID, OpenMode.ForWrite), AttributeReference)
+                            If acAttRef IsNot Nothing Then
+                                acAttRef.TextString = If(acAttRef.Tag = "NA4IN_0", "Пясъчна подложка", "")
+                            End If
+                        Next
+                        cu.EditDynamicBlockReferenceKabel(blkRecIdNow)
+
+                    Case "Асфалт"
+                        txtDolnaZona = "Бетонов кожух"
+
+                        ' Надпис "Трошен камък"
+                        Point_Kabel = New Point3d(InsertPoint.X + Dyno, InsertPoint.Y - 40, 0.0)
+                        blkRecIdNow = cu.InsertBlock("Кабел", Point_Kabel, "EL__DIM", New Scale3d(scale, scale, scale))
+                        acBlkRef = DirectCast(acTrans.GetObject(blkRecIdNow, OpenMode.ForWrite), BlockReference)
+                        attCol = acBlkRef.AttributeCollection
+                        props = acBlkRef.DynamicBlockReferencePropertyCollection
+                        Position_X = 560
+                        Position_Y = 0
+                        For Each prop As DynamicBlockReferenceProperty In props
+                            If prop.ReadOnly Then Continue For
+                            Try
+                                If prop.PropertyName = "Position X" Then prop.Value = Position_X
+                                If prop.PropertyName = "Position Y" Then prop.Value = Position_Y
+                                If prop.PropertyName = "Visibility" Then prop.Value = strVisib
+                            Catch
+                            End Try
+                        Next
+                        For Each objID As ObjectId In attCol
+                            Dim acAttRef As AttributeReference = TryCast(acTrans.GetObject(objID, OpenMode.ForWrite), AttributeReference)
+                            If acAttRef IsNot Nothing Then
+                                acAttRef.TextString = If(acAttRef.Tag = "NA4IN_0", "Трошен камък", "")
+                            End If
+                        Next
+                        cu.EditDynamicBlockReferenceKabel(blkRecIdNow)
+
+                        ' Надпис "Асфалтова настилка"
+                        Point_Kabel = New Point3d(InsertPoint.X + Dyno, InsertPoint.Y - 100, 0.0)
+                        blkRecIdNow = cu.InsertBlock("Кабел", Point_Kabel, "EL__DIM", New Scale3d(scale, scale, scale))
+                        acBlkRef = DirectCast(acTrans.GetObject(blkRecIdNow, OpenMode.ForWrite), BlockReference)
+                        attCol = acBlkRef.AttributeCollection
+                        props = acBlkRef.DynamicBlockReferencePropertyCollection
+                        Position_X = 560
+                        Position_Y = 0
+                        For Each prop As DynamicBlockReferenceProperty In props
+                            If prop.ReadOnly Then Continue For
+                            Try
+                                If prop.PropertyName = "Position X" Then prop.Value = Position_X
+                                If prop.PropertyName = "Position Y" Then prop.Value = Position_Y
+                                If prop.PropertyName = "Visibility" Then prop.Value = strVisib
+                            Catch
+                            End Try
+                        Next
+                        For Each objID As ObjectId In attCol
+                            Dim acAttRef As AttributeReference = TryCast(acTrans.GetObject(objID, OpenMode.ForWrite), AttributeReference)
+                            If acAttRef IsNot Nothing Then
+                                acAttRef.TextString = If(acAttRef.Tag = "NA4IN_0", "Асфалтова настилка", "")
+                            End If
+                        Next
+                        cu.EditDynamicBlockReferenceKabel(blkRecIdNow)
+
+                    Case Else
+                        txtDolnaZona = "Пресята пръст/Пясък"
+                End Select
+
                 '
                 ' Вмъква блок Надпис "Обратен насип"
                 '
@@ -570,48 +685,51 @@ Public Class Tran6eq
                 Position_Y = 0
                 Position_X = 560
                 For Each prop As DynamicBlockReferenceProperty In props
-                    'This Is where you change states based on input
-                    If prop.PropertyName = "Position X" Then prop.Value = Position_X    ' Позиция на вмъкване коорд. Х
-                    If prop.PropertyName = "Position Y" Then prop.Value = Position_Y    ' Позиция на вмъкване коорд. Х
-                    If prop.PropertyName = "Visibility" Then prop.Value = strVisib
+                    If prop.ReadOnly Then Continue For
+                    Try
+                        If prop.PropertyName = "Position X" Then prop.Value = Position_X
+                        If prop.PropertyName = "Position Y" Then prop.Value = Position_Y
+                        If prop.PropertyName = "Visibility" Then prop.Value = strVisib
+                    Catch
+                    End Try
                 Next
                 For Each objID As ObjectId In attCol
-                    Dim dbObj As DBObject = acTrans.GetObject(objID, OpenMode.ForWrite)
-                    Dim acAttRef As AttributeReference = dbObj
-                    If acAttRef.Tag = "NA4IN_0" Then
-                        acAttRef.TextString = "Обратен насип"
-                    Else
-                        acAttRef.TextString = ""
+                    Dim acAttRef As AttributeReference = TryCast(acTrans.GetObject(objID, OpenMode.ForWrite), AttributeReference)
+                    If acAttRef IsNot Nothing Then
+                        acAttRef.TextString = If(acAttRef.Tag = "NA4IN_0", "Обратен насип", "")
                     End If
                 Next
                 cu.EditDynamicBlockReferenceKabel(blkRecId_OB_Nasip)
+
                 '
                 ' Вмъква блок Надпис "Сигнална лента"
                 '
-                Point_Kabel = New Point3d(InsertPoint.X + Dyno / 2, InsertPoint.Y - 350, 0.0)
+                Point_Kabel = New Point3d(InsertPoint.X + Dyno / 2, InsertPoint.Y - 350.0, 0.0)
                 blkRecIdNow = cu.InsertBlock("Кабел", Point_Kabel, "EL__DIM", New Scale3d(scale, scale, scale))
                 acBlkRef = DirectCast(acTrans.GetObject(blkRecIdNow, OpenMode.ForWrite), BlockReference)
                 attCol = acBlkRef.AttributeCollection
                 props = acBlkRef.DynamicBlockReferencePropertyCollection
-                Position_Y = 121.7471
-                Position_X = Dyno / 2 + 560
+                Position_Y = 0.0
+                Position_X = 560.0 + Dyno / 2.0
                 For Each prop As DynamicBlockReferenceProperty In props
-                    If prop.PropertyName = "Position X" Then prop.Value = Position_X    ' Позиция на вмъкване коорд. Х
-                    If prop.PropertyName = "Position Y" Then prop.Value = Position_Y    ' Позиция на вмъкване коорд. Х
-                    If prop.PropertyName = "Visibility" Then prop.Value = strVisib
+                    If prop.ReadOnly Then Continue For
+                    Try
+                        If prop.PropertyName = "Position X" Then prop.Value = Position_X
+                        If prop.PropertyName = "Position Y" Then prop.Value = Position_Y
+                        If prop.PropertyName = "Visibility" Then prop.Value = strVisib
+                    Catch
+                    End Try
                 Next
                 For Each objID As ObjectId In attCol
-                    Dim dbObj As DBObject = acTrans.GetObject(objID, OpenMode.ForWrite)
-                    Dim acAttRef As AttributeReference = dbObj
-                    If acAttRef.Tag = "NA4IN_0" Then
-                        acAttRef.TextString = "Сигнална лента"
-                    Else
-                        acAttRef.TextString = ""
+                    Dim acAttRef As AttributeReference = TryCast(acTrans.GetObject(objID, OpenMode.ForWrite), AttributeReference)
+                    If acAttRef IsNot Nothing Then
+                        acAttRef.TextString = If(acAttRef.Tag = "NA4IN_0", "Сигнална лента", "")
                     End If
                 Next
                 cu.EditDynamicBlockReferenceKabel(blkRecIdNow)
+
                 '
-                ' Вмъква блок Надпис "Пясък"
+                ' Вмъква блок Надпис за долната зона ("Пресята пръст/Пясък" или "Бетонов кожух")
                 '
                 Point_Kabel = New Point3d(InsertPoint.X + Dyno, InsertPoint.Y - 660, 0.0)
                 blkRecIdNow = cu.InsertBlock("Кабел", Point_Kabel, "EL__DIM", New Scale3d(scale, scale, scale))
@@ -621,90 +739,85 @@ Public Class Tran6eq
                 Position_Y = 121.7471
                 Position_X = 560
                 For Each prop As DynamicBlockReferenceProperty In props
-                    If prop.PropertyName = "Position X" Then prop.Value = Position_X    ' Позиция на вмъкване коорд. Х
-                    If prop.PropertyName = "Position Y" Then prop.Value = Position_Y    ' Позиция на вмъкване коорд. Х
-                    If prop.PropertyName = "Visibility" Then prop.Value = strVisib
+                    If prop.ReadOnly Then Continue For
+                    Try
+                        If prop.PropertyName = "Position X" Then prop.Value = Position_X
+                        If prop.PropertyName = "Position Y" Then prop.Value = Position_Y
+                        If prop.PropertyName = "Visibility" Then prop.Value = strVisib
+                    Catch
+                    End Try
                 Next
                 For Each objID As ObjectId In attCol
-                    Dim dbObj As DBObject = acTrans.GetObject(objID, OpenMode.ForWrite)
-                    Dim acAttRef As AttributeReference = dbObj
-                    If acAttRef.Tag = "NA4IN_0" Then
-                        acAttRef.TextString = "Пресята пръст/Пясък"
-                    Else
-                        acAttRef.TextString = ""
+                    Dim acAttRef As AttributeReference = TryCast(acTrans.GetObject(objID, OpenMode.ForWrite), AttributeReference)
+                    If acAttRef IsNot Nothing Then
+                        acAttRef.TextString = If(acAttRef.Tag = "NA4IN_0", txtDolnaZona, "")
                     End If
                 Next
-
                 cu.EditDynamicBlockReferenceKabel(blkRecIdNow)
 
-
+                '
+                ' Вмъква блокове Надписи за кабелите/тръбите
+                '
                 For i = 0 To UBound(Tryba)
-                    Point_Kabel = New Point3d(InsertPoint.X + Tryba(i).Poz_X, InsertPoint.Y - Dulbochina + Tryba(i).Poz_Y, 0.0)
                     If Tryba(i).Count_Cab = 0 Then Exit For
 
-
+                    Point_Kabel = New Point3d(InsertPoint.X + Tryba(i).Poz_X, InsertPoint.Y - Dulbochina + Tryba(i).Poz_Y, 0.0)
                     blkRecIdNow = cu.InsertBlock("Кабел", Point_Kabel, Tryba(i).Layer, New Scale3d(scale, scale, scale))
 
                     acBlkRef = DirectCast(acTrans.GetObject(blkRecIdNow, OpenMode.ForWrite), BlockReference)
                     props = acBlkRef.DynamicBlockReferencePropertyCollection
+
                     If i = 0 Then
                         Position_X = 500 + Dyno
                     Else
                         Position_X = 500 + Dyno - Tryba(i - 1).Poz_X
                     End If
                     Position_Y -= Poz_nadpis
+
                     For Each prop As DynamicBlockReferenceProperty In props
-                        'This Is where you change states based on input
-                        If prop.PropertyName = "Position X" Then prop.Value = Position_X    ' Позиция на вмъкване коорд. Х
-                        If prop.PropertyName = "Position Y" Then prop.Value = Position_Y    ' Позиция на вмъкване коорд. Х
-                        If prop.PropertyName = "Visibility" Then prop.Value = strVisib
+                        If prop.ReadOnly Then Continue For
+                        Try
+                            If prop.PropertyName = "Position X" Then prop.Value = Position_X
+                            If prop.PropertyName = "Position Y" Then prop.Value = Position_Y
+                            If prop.PropertyName = "Visibility" Then prop.Value = strVisib
+                        Catch
+                        End Try
                     Next
+
                     '
                     ' Поставя надписите
                     '
                     attCol = acBlkRef.AttributeCollection
-                    ' Обхождаме всеки ObjectId в колекцията с атрибути attCol (най-вероятно от блок)
                     For Each objID As ObjectId In attCol
-                        ' Взимаме DBObject от транзакцията (в режим за запис, за да можем да променяме стойности)
-                        Dim dbObj As DBObject = acTrans.GetObject(objID, OpenMode.ForWrite)
-                        ' Преобразуваме DBObject към AttributeReference, за да работим с текстовите атрибути в блока
-                        Dim acAttRef As AttributeReference = dbObj
-                        ' Проверяваме по етикета (Tag) на атрибута, за да определим какво да записваме в него
+                        Dim acAttRef As AttributeReference = TryCast(acTrans.GetObject(objID, OpenMode.ForWrite), AttributeReference)
+                        If acAttRef Is Nothing Then Continue For
+
                         Select Case acAttRef.Tag
-                             'Първи атрибут: "NA4IN_0"
                             Case "NA4IN_0"
-                                ' Записваме брой + мерна единица + тип кабел:
-                                ' - Ако кабелът е "Резервна тръба", мерната единица е "бр."
-                                ' - В противен случай е "л." (линейни метри)
-                                acAttRef.TextString = Tryba(i).Count_Cab.ToString +
-                                  If(Tryba(i).Kabel = "Резервна тръба", "бр.", "л. ") +
-                                  Tryba(i).Kabel
-                            ' Втори атрибут: "NA4IN_1"
+                                acAttRef.TextString = Tryba(i).Count_Cab.ToString() &
+                        If(Tryba(i).Kabel = "Резервна тръба", "бр.", "л. ") &
+                        Tryba(i).Kabel
+
                             Case "NA4IN_1"
-                                ' Определяме типа на тръбата и съответно подготвяме надписа
                                 Select Case Tryba(i).Type
                                     Case "HDPE"
-                                        ' Ако кабелът НЕ е "Резервна тръба", добавяме префикс "изт. в"
-                                        ' След това добавяме текст с типа на тръбата и диаметъра ѝ
-                                        acAttRef.TextString = If(Tryba(i).Kabel = "Резервна тръба", "", "изт. в ") +
-                                          "HDPE тр.ф" + Tryba(i).D_OD.ToString + "mm"
-                                        ' Намаляваме Y-позицията на надписа, ако се налага да има отстояние между редовете
+                                        acAttRef.TextString = If(Tryba(i).Kabel = "Резервна тръба", "", "изт. в ") &
+                                "HDPE тр.ф" & Tryba(i).D_OD.ToString() & "mm"
                                         Position_Y -= Poz_nadpis
                                     Case "PVC"
-                                        ' Аналогично, но за PVC тръба
-                                        acAttRef.TextString = If(Tryba(i).Kabel = "Резервна тръба", "", "изт. в ") +
-                                          "PVC тр.ф" + Tryba(i).D_OD.ToString + "mm"
+                                        acAttRef.TextString = If(Tryba(i).Kabel = "Резервна тръба", "", "изт. в ") &
+                                "PVC тр.ф" & Tryba(i).D_OD.ToString() & "mm"
                                         Position_Y -= Poz_nadpis
                                     Case Else
-                                        ' За всички други типове (или неразпознати), използваме общ текст
                                         acAttRef.TextString = "положен в изкоп"
                                 End Select
-                                ' За всички други атрибути, които не са "NA4IN_0" или "NA4IN_1"
+
                             Case Else
-                                ' Изчистваме текста (можеш да сложиш друго поведение при нужда)
                                 acAttRef.TextString = ""
                         End Select
                     Next
+
+                    blKabelАlign = New CommonUtil.strKabelАlign()
                     blKabelАlign.pInsert = Point_Kabel
                     blKabelАlign.Id = blkRecIdNow
                     blKabelАlign.Position_X = Position_X
@@ -713,13 +826,17 @@ Public Class Tran6eq
                     arrKabelАlign.Add(blKabelАlign)
                 Next
 
-                arrKabelАlign = arrKabelАlign.OrderByDescending(Function(k) k.pInsert.X).ToList()
+                If arrKabelАlign.Count > 0 Then
+                    arrKabelАlign = arrKabelАlign.OrderByDescending(Function(k) k.pInsert.X).ToList()
 
-                blKabelАlign = arrKabelАlign(0)
-                blKabelАlign.Position_X = 550
-                blKabelАlign.Position_Y = -75
+                    blKabelАlign = arrKabelАlign(0)
+                    blKabelАlign.Position_X = 550
+                    blKabelАlign.Position_Y = -75
+                    arrKabelАlign(0) = blKabelАlign
 
-                cu.Kabel_Aligment(blKabelАlign, arrKabelАlign, True, True, True)
+                    cu.Kabel_Aligment(blKabelАlign, arrKabelАlign, True, True, True)
+                End If
+
                 acTrans.Commit()
             End Using
             '

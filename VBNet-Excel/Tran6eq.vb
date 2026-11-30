@@ -83,6 +83,22 @@ Public Class Tran6eq
             Tryba(i).Kabel_Type = ""
             Tryba(i).Count_Cab = 0
         Next
+
+
+        Dim nastilkaVisibility As String = "Терен"
+        Dim pKwOpts As New PromptKeywordOptions(vbCrLf & "Изберете вид настилка [Тротоар/Асфалт/Терен]: ")
+        With pKwOpts
+            .Keywords.Add("Тротоар")
+            .Keywords.Add("Асфалт")
+            .Keywords.Add("Терен")
+            .Keywords.Default = "Терен"
+            .AllowNone = True
+        End With
+        Dim pKwRes As PromptResult = acDoc.Editor.GetKeywords(pKwOpts)
+        If pKwRes.Status = PromptStatus.OK AndAlso Not String.IsNullOrEmpty(pKwRes.StringResult) Then
+            nastilkaVisibility = pKwRes.StringResult
+        End If
+
         Dim Tryba_max_kabeli As Integer = 6
         '
         ' Потребителски избор брой СКАБОТОКОВИ кабели в една търба
@@ -392,53 +408,6 @@ Public Class Tran6eq
             Else
                 Dyno = pKeyRes.Value.ToString()
             End If
-            Dim nastilkaVisibility As String = "Терен"
-            Dim pKwOpts As New PromptKeywordOptions(vbCrLf & "Изберете вид настилка [Тротоар/Асфалт/Терен]: ")
-            With pKwOpts
-                .Keywords.Add("Тротоар")
-                .Keywords.Add("Асфалт")
-                .Keywords.Add("Терен")
-                .Keywords.Default = "Терен"
-                .AllowNone = True
-            End With
-            Dim pKwRes As PromptResult = acDoc.Editor.GetKeywords(pKwOpts)
-            If pKwRes.Status = PromptStatus.OK AndAlso Not String.IsNullOrEmpty(pKwRes.StringResult) Then
-                nastilkaVisibility = pKwRes.StringResult
-            End If
-            'Dim poz_X As Double = 0
-            'Dim poz_Y As Double = 100
-            'Dim Diam_Old As Double = 0
-            'Dim Аrranges As Boolean = False
-            'pDouOpts = New PromptDoubleOptions("")
-            'With pDouOpts
-            '    .Keywords.Add("Да")
-            '    .Keywords.Add("Не")
-            '    .Keywords.Default = "Не"
-            '    .Message = vbCrLf & "Жалаете ли подрежане по тръби: "
-            '    .AllowZero = False
-            '    .AllowNegative = False
-            'End With
-            ''
-            '' Разпределя трабите в траншеята
-            ''
-            'pKeyRes = acDoc.Editor.GetDouble(pDouOpts)
-            'Аrranges = IIf(pKeyRes.StringResult = "Не", False, True)
-            'If Аrranges Then
-            '    '
-            '    poz_X = Razpred_Trybi_X(poz_X, "НН", "тръба", 1, Аrranges)        ' Разпределя кабелите които СА в ТРЪБИ
-            '    poz_X = Razpred_Trybi_X(poz_X, "НН", "изкоп", 2, Аrranges)        ' Разпределя кабелите които СА в ИЗКОП    
-            '    '
-            '    poz_X = Razpred_Trybi_X(poz_X, "СрН", "тръба", 1, Аrranges)       ' Разпределя кабелите които СА в ТРЪБИ
-            '    poz_X = Razpred_Trybi_X(poz_X, "СрН", "изкоп", 1, Аrranges)       ' Разпределя кабелите които СА в ИЗКОП   
-            '    '
-            '    poz_X = Razpred_Trybi_X(poz_X, "Слабо", "тръба", 1, Аrranges)     ' Разпределя кабелите които СА в ТРЪБИ
-            '    poz_X = Razpred_Trybi_X(poz_X, "Слабо", "изкоп", 1, Аrranges)     ' Разпределя кабелите които СА в ИЗКОП   
-            '    '
-            '    poz_X = Razpred_Trybi_X(poz_X, "Солар", "тръба", -1, Аrranges)    ' Разпределя кабелите които СА в ТРЪБИ
-            '    poz_X = Razpred_Trybi_X(poz_X, "Солар", "изкоп", -1, Аrranges)    ' Разпределя кабелите които СА в ИЗКОП  
-            'Else
-            '    poz_X = Razpred_Trybi_X(0, "", "", 1, Аrranges)    ' Разпределя по начина на маркиране
-            'End If
             '
             ' Разпределя трабите в траншеята
             '
@@ -450,8 +419,6 @@ Public Class Tran6eq
                 pPtOpts.Message = vbLf & "Изберете точка на вмъкване на блока: "
                 pPtRes = acDoc.Editor.GetPoint(pPtOpts)
             End Using
-
-
 
             Dim InsertPoint As Point3d = pPtRes.Value
             Dim poz_Tryba As Point3d
@@ -471,6 +438,13 @@ Public Class Tran6eq
                 blkRecId_Tran6 = cu.InsertBlock("Траншея", InsertPoint, "EL_РАМКА", New Scale3d(1, 1, 1))
                 acBlkRef = DirectCast(acTrans.GetObject(blkRecId_Tran6, OpenMode.ForWrite), BlockReference)
                 props = acBlkRef.DynamicBlockReferencePropertyCollection
+
+                Dim D_Пясък As Double = 600.0
+                Dim activeItems = Tryba.TakeWhile(Function(t) t.Count_Cab > 0).ToArray()
+                If activeItems.Length > 0 Then
+                    D_Пясък = Dulbochina - (activeItems.Max(Function(t) t.Poz_Y + t.D_OD) + 50.0)
+                End If
+
                 For Each prop As DynamicBlockReferenceProperty In props
                     If prop.ReadOnly Then Continue For
                     Try
@@ -478,12 +452,8 @@ Public Class Tran6eq
                             Case "Visibility" : prop.Value = nastilkaVisibility
                             Case "Сигнална лента" : prop.Value = 350.0
                             Case "Дълбочина" : prop.Value = Dulbochina
-                            Case "D_1" : prop.Value = 100.0
-                            Case "D_2" : prop.Value = 100.0
-                            Case "D_3" : prop.Value = 100.0
                             Case "D_4" : prop.Value = 400.0
-                            Case "Пясък" : prop.Value = 600.0
-                            Case "D_Пясък" : prop.Value = Dyno
+                            Case "Пясък" : prop.Value = D_Пясък
                             Case "Дъно" : prop.Value = Dyno
                             Case "Лента" : prop.Value = Dyno / 2
                         End Select
@@ -795,8 +765,8 @@ Public Class Tran6eq
                         Select Case acAttRef.Tag
                             Case "NA4IN_0"
                                 acAttRef.TextString = Tryba(i).Count_Cab.ToString() &
-                        If(Tryba(i).Kabel = "Резервна тръба", "бр.", "л. ") &
-                        Tryba(i).Kabel
+                                                      If(Tryba(i).Kabel = "Резервна тръба", "бр.", "л. ") &
+                                                      Tryba(i).Kabel
 
                             Case "NA4IN_1"
                                 Select Case Tryba(i).Type

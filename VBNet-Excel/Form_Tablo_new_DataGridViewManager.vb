@@ -236,6 +236,15 @@ Public Class DataGridViewManager
     Public Sub DisplayBoardStructure(ByVal selectedObject As clsTokow)
         ' 1. Защита: Ако няма избран обект, няма какво да изобразяваме
         If selectedObject Is Nothing Then Exit Sub
+        ' Запазваме последната видима колона преди презареждането
+        Dim lastVisibleColumnName As String = Nothing
+
+        For i As Integer = _dgv.Columns.Count - 1 To 0 Step -1
+            If _dgv.Columns(i).Visible Then
+                lastVisibleColumnName = _dgv.Columns(i).Name
+                Exit For
+            End If
+        Next
         ' 2. Изчистваме абсолютно всичко след първите две колони (Параметър и Мярка)
         ' Така излитат и старите кръгове, и старата колона ОБЩО на един замах
         For i As Integer = _dgv.Columns.Count - 1 To 2 Step -1
@@ -278,8 +287,6 @@ Public Class DataGridViewManager
             CreateAndFillColumn(childPanel, True)
         Next
 
-
-
         ' 5. ФИНАЛЕН АКОРД: Добавяме и пълним колоната за ОБЩО
         ' Гарантираме, че за ОБЩО винаги подаваме обекта "Табло", а не Разединителя
         Dim mainBoardObject As clsTokow = AppSettings.ListTokow.FirstOrDefault(
@@ -288,6 +295,14 @@ Public Class DataGridViewManager
                         c.Device = "Табло"
         )
         CreateAndFillColumn(mainBoardObject)
+        ' Възстановяваме хоризонталната позиция на DataGridView
+        If Not String.IsNullOrEmpty(lastVisibleColumnName) AndAlso
+           _dgv.Columns.Contains(lastVisibleColumnName) AndAlso
+           _dgv.Columns(lastVisibleColumnName).Visible Then
+
+            _dgv.FirstDisplayedScrollingColumnIndex =
+                _dgv.Columns(lastVisibleColumnName).Index
+        End If
     End Sub
     ''' <summary>
     ''' Зарежда възможните стойности в конкретна ComboBox клетка

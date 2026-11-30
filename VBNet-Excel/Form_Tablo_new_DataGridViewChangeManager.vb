@@ -1,5 +1,6 @@
 ﻿Imports System.Reflection
 Imports System.Windows.Forms
+Imports Autodesk.AutoCAD.EditorInput
 Imports iTextSharp.text.pdf.qrcode.Version
 
 Public Class DataGridViewChangeManager
@@ -190,7 +191,9 @@ Public Class DataGridViewChangeManager
             ' По този начин визуализираните данни се синхронизират с актуалното
             ' състояние на обектите и резултата от обработването на логиката за ДТЗ.
             AppSettings.DataGridViewManager.UpdateRcdGridValues(panels)
+            AppSettings.DataGridViewManager.DisplayBoardStructure(panelCircuits)
         Finally
+
             ' Освобождава режима за програмно обновяване на таблицата.
             ' Изпълнява се задължително при нормално приключване или при изключение,
             ' така че приложението да не остане в състояние, в което събитията

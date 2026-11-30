@@ -205,6 +205,16 @@
             ' и ще запише резултата във ВСИЧКИ консуматори от тази група!
             _rcdCatalog.SetRCD(referenceCircuit)
         Next
+
+        ' Възстановяваме липсващите автоматични прекъсвачи
+        ' за кръгове, които не използват комбинирана ДТЗ (RCBO).
+        For Each circuit In panelCircuits
+            If circuit.RCD_Автомат = False AndAlso
+               String.IsNullOrEmpty(circuit.Breaker_Тип_Апарат) Then
+                _breakerCatalog.CalculateBreaker(circuit)
+            End If
+        Next
+
     End Sub
 #End Region
 
@@ -422,10 +432,6 @@
             ' и може да бъде намерен при следващи изпълнения на процедурата.
             AppSettings.ListTokow.Add(existingDisconnector)
         End If
-        ' =============================================================
-        ' ОБОБЩАВАНЕ НА ЕЛЕКТРИЧЕСКИТЕ ХАРАКТЕРИСТИКИ НА ШИНАТА
-        ' =============================================================
-
         ' Изчислява общата инсталирана мощност на всички консуматори,
         ' включени към шината.
         '

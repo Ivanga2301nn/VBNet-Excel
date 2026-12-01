@@ -454,6 +454,9 @@ Public Class Tran6eq
 
                 Dim kompensaciya As Double = 287.4378 + (currentRazshirenie - baseRazshirenie)
 
+
+
+
                 For Each prop As DynamicBlockReferenceProperty In props
                     If prop.ReadOnly Then Continue For
                     Try

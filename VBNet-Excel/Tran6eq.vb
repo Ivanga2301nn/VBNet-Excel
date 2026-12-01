@@ -1,10 +1,11 @@
-﻿Imports Autodesk.AutoCAD.ApplicationServices
+﻿Imports System.Drawing.Imaging
+Imports System.IO
+Imports Autodesk.AutoCAD.ApplicationServices
 Imports Autodesk.AutoCAD.DatabaseServices
-Imports Autodesk.AutoCAD.Runtime
 Imports Autodesk.AutoCAD.EditorInput
 Imports Autodesk.AutoCAD.Geometry
-Imports System.IO
-Imports System.Drawing.Imaging
+Imports Autodesk.AutoCAD.Runtime
+Imports VBNet_Excel.CommonUtil
 
 Public Class Tran6eq
     Dim PI As Double = 3.1415926535897931
@@ -29,6 +30,7 @@ Public Class Tran6eq
         Dim Red As Double           ' Ред на полагане броено от дъното
         Dim Count_Cab As Integer    ' Брой на кабелите в тръбата
         Dim max_Dia_Red As Double   ' Максимален диаметър на реда
+        Dim Id As ObjectId          ' Идентификатор на НАДПИСА на тръбата   
     End Structure
 
     ' Създаваме структура за данни, които ще съхраняваме за всеки ред
@@ -794,21 +796,72 @@ Public Class Tran6eq
                     blKabelАlign = New CommonUtil.strKabelАlign()
                     blKabelАlign.pInsert = Point_Kabel
                     blKabelАlign.Id = blkRecIdNow
+                    Tryba(i).Id = blkRecIdNow
                     blKabelАlign.Position_X = Position_X
                     blKabelАlign.Position_Y = Position_Y
-                    blKabelАlign.Stypka = 2
+                    blKabelАlign.Stypka = Tryba(i).Red
                     arrKabelАlign.Add(blKabelАlign)
                 Next
 
-                If arrKabelАlign.Count > 0 Then
-                    arrKabelАlign = arrKabelАlign.OrderByDescending(Function(k) k.pInsert.X).ToList()
 
-                    blKabelАlign = arrKabelАlign(0)
-                    blKabelАlign.Position_X = 550
-                    blKabelАlign.Position_Y = -75
-                    arrKabelАlign(0) = blKabelАlign
+                ' Групиране на елементите от Tryba по еднакъв кабел/тръба/брой
+                Dim groups As New Dictionary(Of String, List(Of ObjectId))()
+                For i = 0 To UBound(Tryba)
+                    If String.IsNullOrEmpty(Tryba(i).Kabel) OrElse Tryba(i).Id.IsNull Then Continue For
+                    Dim key As String = $"{Tryba(i).Kabel}|{Tryba(i).Type}|{Tryba(i).D_OD}|{Tryba(i).D_IN}|{Tryba(i).Count_Cab}"
+                    If Not groups.ContainsKey(key) Then
+                        groups.Add(key, New List(Of ObjectId)())
+                    End If
+                    groups(key).Add(Tryba(i).Id)
+                Next
 
-                    cu.Kabel_Aligment(blKabelАlign, arrKabelАlign, True, True, True)
+
+                'If arrKabelАlign.Count > 0 Then
+                '    arrKabelАlign = arrKabelАlign.OrderByDescending(Function(k) k.pInsert.X).ToList()
+
+                '    blKabelАlign = arrKabelАlign(0)
+                '    blKabelАlign.Position_X = 550
+                '    blKabelАlign.Position_Y = -75
+                '    arrKabelАlign(0) = blKabelАlign
+
+                '    cu.Kabel_Aligment(blKabelАlign, arrKabelАlign, True, True, True)
+                'End If
+
+
+
+                If arrKabelАlign.Count > 0 AndAlso groups.Count > 0 Then
+                    Dim groupIndex As Integer = 0
+                    For Each kvp In groups
+                        Dim groupIds As List(Of ObjectId) = kvp.Value
+                        If groupIds.Count = 0 Then Continue For
+
+                        ' Филтрираме strKabelАlign елементите за текущата група по запазения ред
+                        Dim groupItems As New List(Of strKabelАlign)()
+                        For Each item In arrKabelАlign
+                            If groupIds.Contains(item.Id) Then
+                                groupItems.Add(item)
+                            End If
+                        Next
+                        If groupItems.Count > 0 Then
+                            Dim leader As strKabelАlign = groupItems(0)
+                            leader.Position_X = Dyno
+                            leader.Position_Y = -217 - 134 * groupIndex - leader.Stypka * 100 - 74 * leader.Stypka - 1
+                            leader.Stypka = 2
+                            cu.Kabel_Aligment(leader, groupItems, False, True, True)
+                            groupIndex += 1
+                        End If
+                    Next
+
+                End If
+                Dim obratenNasipAlign As New strKabelАlign()
+                obratenNasipAlign.Id = blkRecId_OB_Nasip
+                obratenNasipAlign.pInsert = Point_Kabel
+                obratenNasipAlign.Position_X = 560
+                obratenNasipAlign.Position_Y = 0
+                obratenNasipAlign.Stypka = 0
+
+                If Not obratenNasipAlign.Id.IsNull AndAlso arrKabelАlign.Count > 0 Then
+                    cu.Kabel_Aligment(obratenNasipAlign, arrKabelАlign, False, False, True)
                 End If
 
 

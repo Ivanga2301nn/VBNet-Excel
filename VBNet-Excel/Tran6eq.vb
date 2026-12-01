@@ -48,7 +48,8 @@ Public Class Tran6eq
 
     Dim Dyno As Double = 0
     Dim Dulbochina As Double = 0
-    Dim Dulbochina_Poslden_Red As Double = 600  ' Разсточние от последната тръба до пясъка 
+
+    Dim D_Пясък As Double = 600.0 ' Разсточние от последната тръба до пясъка 
 
     <CommandMethod("KabelIzkop")>
     Public Sub KabelIzkop()
@@ -380,6 +381,7 @@ Public Class Tran6eq
                 .AllowNegative = False
             End With
             pKeyRes = acDoc.Editor.GetDouble(pDouOpts_Dylbo)
+
             If pKeyRes.Status = PromptStatus.Keyword Then
                 Dulbochina = Val(pKeyRes.StringResult)
             Else
@@ -411,7 +413,6 @@ Public Class Tran6eq
             '
             ' Разпределя трабите в траншеята
             '
-
             If nastilkaVisibility = "Асфалт" Then
                 Call ArrangePipesAndCables_Asfalt()
             Else
@@ -444,11 +445,14 @@ Public Class Tran6eq
                 acBlkRef = DirectCast(acTrans.GetObject(blkRecId_Tran6, OpenMode.ForWrite), BlockReference)
                 props = acBlkRef.DynamicBlockReferencePropertyCollection
 
-                Dim D_Пясък As Double = 600.0
-                Dim activeItems = Tryba.TakeWhile(Function(t) t.Count_Cab > 0).ToArray()
-                If activeItems.Length > 0 Then
-                    D_Пясък = Dulbochina - (activeItems.Max(Function(t) t.Poz_Y + t.D_OD) + 50.0)
-                End If
+                Dim dylgaStrana As Double = 800.0 + (Dyno - 500.0)
+                Dim otsechkaDalzhina As Double = dylgaStrana - (dylgaStrana - Dyno) * (D_Пясък / Dulbochina)
+
+                ' Разширение от едната страна над Dyno (в базовия блок 800/500 при 600 е 37.5 mm)
+                Dim baseRazshirenie As Double = 37.5
+                Dim currentRazshirenie As Double = (otsechkaDalzhina - Dyno) / 2.0
+
+                Dim kompensaciya As Double = 287.4378 + (currentRazshirenie - baseRazshirenie)
 
                 For Each prop As DynamicBlockReferenceProperty In props
                     If prop.ReadOnly Then Continue For
@@ -461,6 +465,8 @@ Public Class Tran6eq
                             Case "Пясък" : prop.Value = D_Пясък
                             Case "Дъно" : prop.Value = Dyno
                             Case "Лента" : prop.Value = Dyno / 2
+                            Case "Distance2" : prop.Value = kompensaciya
+                            Case "Distance1" : prop.Value = kompensaciya
                         End Select
                     Catch
                     End Try
@@ -648,7 +654,6 @@ Public Class Tran6eq
                     Case Else
                         txtDolnaZona = "Пресята пръст/Пясък"
                 End Select
-
                 '
                 ' Вмъква блок Надпис "Обратен насип"
                 '
@@ -1007,6 +1012,8 @@ Public Class Tran6eq
         Dim new_Dylb = 600 + Razst_Redove + redInfoList(redInfoList.Count - 1).Poz_Y + redInfoList(redInfoList.Count - 1).Max_Diam
         new_Dylb = Math.Ceiling(new_Dylb / 50) * 50
         Dulbochina = Math.Max(Dulbochina, new_Dylb)
+        Dim activeItems = Tryba.TakeWhile(Function(t) t.Count_Cab > 0).ToArray()
+        D_Пясък = Dulbochina - (activeItems.Max(Function(t) t.Poz_Y + t.D_OD) + 50.0)
     End Sub
     Private Function GetTypePriority(kabelType As String) As Integer
         Select Case True
@@ -1042,24 +1049,17 @@ Public Class Tran6eq
 
         Dim RedCounter As Integer = 1
         Dim CurrentWidth As Double = 0
-        Dim Razst_Redove As Double = 50.0
+        Dim Razst_Redove As Double = 100.0
 
         ' 1. Корекция на диаметрите до HDPE 140/121 mm и разпределяне по редове
         For i As Integer = 0 To Tryba.Length - 1
             If Tryba(i).Count_Cab = 0 OrElse Tryba(i).D_OD <= 0 Then Continue For
-
             ' При настилка "Асфалт" минималният диаметър на тръбата е HDPE 140/121 mm
-            If Tryba(i).D_OD < 140.0 Then
-                Tryba(i).D_OD = 140.0
-                If Tryba(i).D_IN = 0.0 OrElse Tryba(i).D_IN > 121.0 Then
-                    Tryba(i).D_IN = 121.0
-                End If
-            End If
-
+            If Tryba(i).D_OD < 140.0 Then Tryba(i).D_OD = 140.0
+            If Tryba(i).D_IN < 121.0 Then Tryba(i).D_IN = 121.0
             ' Чл. 395: слой бетон между съседните тръби и до стените = 0.5 * D_OD
             Dim gapBeton As Double = Math.Max(Razst_Trybi, 0.5 * Tryba(i).D_OD)
             Dim neededWidth As Double = If(CurrentWidth = 0, gapBeton + Tryba(i).D_OD + gapBeton, Tryba(i).D_OD + gapBeton)
-
             If CurrentWidth + neededWidth <= Dyno OrElse CurrentWidth = 0 Then
                 Tryba(i).Red = RedCounter
                 CurrentWidth += neededWidth
@@ -1096,13 +1096,13 @@ Public Class Tran6eq
             Dim obshtoShirina As Double = sumaOD + RazsTrybi * broiTrubi
 
             redInfoList.Add(New RedInfo With {
-            .broiTrubi = broiTrubi,
-            .sumaOD = sumaOD,
-            .obshtoShirina = obshtoShirina,
-            .Razst_Trybi = RazsTrybi,
-            .Max_Diam = DiamMax,
-            .Poz_Y = PozY
-        })
+                            .broiTrubi = broiTrubi,
+                            .sumaOD = sumaOD,
+                            .obshtoShirina = obshtoShirina,
+                            .Razst_Trybi = RazsTrybi,
+                            .Max_Diam = DiamMax,
+                            .Poz_Y = PozY
+                            })
 
             ' Вертикално разстояние между редовете по чл. 395 (0.5 * DiamMax)
             Dim vertGap As Double = Math.Max(Razst_Redove, 0.5 * DiamMax)
@@ -1136,5 +1136,8 @@ Public Class Tran6eq
         new_Dylb = Math.Ceiling(new_Dylb / 50.0) * 50.0
 
         Dulbochina = Math.Max(Math.Max(Dulbochina, new_Dylb), 1000.0)
+        Dim activeItems = Tryba.TakeWhile(Function(t) t.Count_Cab > 0).ToArray()
+
+        D_Пясък = Dulbochina - (activeItems.Max(Function(t) t.Poz_Y + t.D_OD) + 100.0)
     End Sub
 End Class

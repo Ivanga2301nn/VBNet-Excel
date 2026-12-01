@@ -454,9 +454,6 @@ Public Class Tran6eq
 
                 Dim kompensaciya As Double = 287.4378 + (currentRazshirenie - baseRazshirenie)
 
-
-
-
                 For Each prop As DynamicBlockReferenceProperty In props
                     If prop.ReadOnly Then Continue For
                     Try
@@ -709,7 +706,6 @@ Public Class Tran6eq
                     End If
                 Next
                 cu.EditDynamicBlockReferenceKabel(blkRecIdNow)
-
                 '
                 ' Вмъква блок Надпис за долната зона ("Пресята пръст/Пясък" или "Бетонов кожух")
                 '
@@ -736,7 +732,6 @@ Public Class Tran6eq
                     End If
                 Next
                 cu.EditDynamicBlockReferenceKabel(blkRecIdNow)
-
                 '
                 ' Вмъква блокове Надписи за кабелите/тръбите
                 '
@@ -765,7 +760,6 @@ Public Class Tran6eq
                         Catch
                         End Try
                     Next
-
                     '
                     ' Поставя надписите
                     '
@@ -784,7 +778,7 @@ Public Class Tran6eq
                                 Select Case Tryba(i).Type
                                     Case "HDPE"
                                         acAttRef.TextString = If(Tryba(i).Kabel = "Резервна тръба", "", "изт. в ") &
-                                "HDPE тр.ф" & Tryba(i).D_OD.ToString() & "mm"
+                                                              "HDPE тр.ф" & Tryba(i).D_OD.ToString() & "mm"
                                         Position_Y -= Poz_nadpis
                                     Case "PVC"
                                         acAttRef.TextString = If(Tryba(i).Kabel = "Резервна тръба", "", "изт. в ") &
@@ -793,12 +787,10 @@ Public Class Tran6eq
                                     Case Else
                                         acAttRef.TextString = "положен в изкоп"
                                 End Select
-
                             Case Else
                                 acAttRef.TextString = ""
                         End Select
                     Next
-
                     blKabelАlign = New CommonUtil.strKabelАlign()
                     blKabelАlign.pInsert = Point_Kabel
                     blKabelАlign.Id = blkRecIdNow
@@ -818,6 +810,7 @@ Public Class Tran6eq
 
                     cu.Kabel_Aligment(blKabelАlign, arrKabelАlign, True, True, True)
                 End If
+
 
                 acTrans.Commit()
             End Using
@@ -1046,7 +1039,6 @@ Public Class Tran6eq
                               Return String.Compare(a.Kabel, b.Kabel, StringComparison.CurrentCultureIgnoreCase)
                           End Function)
     End Sub
-
     Public Sub ArrangePipesAndCables_Asfalt()
         Call SortTrybaArray()
 

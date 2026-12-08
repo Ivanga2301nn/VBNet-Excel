@@ -1751,7 +1751,9 @@ Public Class Form_ExcelUtilForm
                         Case "Подова кутия"
                             wsKontakti.Range("L" & i.ToString).Value = 3 * broj_elementi
                             Zs = Zs + 4 * broj_elementi
-                            'Text_Dostawka = "6 модула с монтирани 4 бр. контакта ШУКО; 2 бр. розетки RJ 45"
+                        Case "Модул бюро"
+                            wsKontakti.Range("L" & i.ToString).Value = 3 * broj_elementi
+                            Zs = Zs + 2 * broj_elementi
                         Case Else
                             Text_Dostawka = "НЕИЗВЕСТЕН ЕЛЕМЕНТ --> " & wsKontakti.Cells(i, 2).Value & " - " & wsKontakti.Cells(i, 4).Value
                     End Select
@@ -3127,8 +3129,14 @@ Public Class Form_ExcelUtilForm
                             Text_Dostawka = "рутер (без Wi-Fi)"
                             broj_In = broj_In + broj_elementi ' Натрупва интернет розетките
                         Case "Подова кутия"
-                            Text_Dostawka = "подова кутия с 6 модула с монтирани 4 бр. контакта ШУКО; 2 бр. розетки RJ 45"
-                            broj_In = broj_In + broj_elementi * 2 ' Натрупва интернет розетките
+                            Text_Dostawka = "подова кутия с 6 монтажни модула, комплектована с:" & vbCrLf &
+                                "- 4 бр. електрически контакти тип ШУКО, 230 V;" & vbCrLf &
+                                "-2 бр. комуникационни розетки RJ45, категория Cat. 6."
+                        Case "Модул бюро"
+                            Text_Dostawka = "модул за вграждане в бюро, комплектован с:" & vbCrLf &
+                                "- 2 бр. електрически контакти тип ШУКО, 230 V;" & vbCrLf &
+                                "- 1 бр. комуникационна розетка RJ45, категория Cat. 6;" & vbCrLf &
+                                "- 2 бр. USB интерфейси за пренос на данни и свързване на периферни устройства към компютър."
                     End Select
                 Case "КАБЕЛ"
                     Kabel(index_Kabel).blType = wsInternet.Cells(i, 3).Value

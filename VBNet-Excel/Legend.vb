@@ -999,6 +999,8 @@ Public Class Legend
                         strBlockText = "Контакт " + Chr(34) + "шуко" + Chr(34) + " двугнездов с USB изход"
                     Case "ТР+2МФ"
                         strBlockText = "Контакт трифазен модул, трифазен + 2 монофазни контакта, открит монтаж"
+                    Case "Подова кутия"
+                        strBlockText = "6 модула с монтирани 4 бр. контакта ШУКО; 2 бр. розетки RJ 45"
                     Case Else
                         strBlockText = "################################"
                 End Select
@@ -1362,6 +1364,8 @@ Public Class Legend
                         strBlockText = "Рутер (без Wi-Fi)"
                     Case "Access point"
                         strBlockText = "Wi-Fi точка на достъп (AP)"
+                    Case "Подова кутия"
+                        strBlockText = "6 модула с монтирани 4 бр. контакта ШУКО; 2 бр. розетки RJ 45"
                     Case Else
                         strBlockText = "################################"
                 End Select

@@ -1228,7 +1228,7 @@ Public Class Form_ExcelUtilForm
                                      "С детска защита", "Евроамерикански стандарт", "Монифазен - IP 54",
                                      "Тригнездов - противовлажен", "Двугнездов - противовлажен",
                                      "Обикновен - противовлажен", "Тригнездов", "Двугнездов", "Обикновен",
-                                     "1xU", "2xU"
+                                     "1xU", "2xU", "Подова кутия"
                                     wsLines.Cells(2, 16).Value = wsLines.Cells(2, 16).Value + broj_elementi
                                 Case "Трифазен - противовлажен", "Трифазен - IP 54", "Трифазен", "ТР+2МФ"
                                     wsLines.Cells(2, 17).Value = wsLines.Cells(2, 17).Value + broj_elementi
@@ -1748,6 +1748,10 @@ Public Class Form_ExcelUtilForm
                             wsKontakti.Range("L" & i.ToString).Value = 3 * broj_elementi
                             Text_Dostawka = "контакт трифазен модул, трифазен + 2 монофазни контакта, открит монтаж"
                             Zs = Zs + 3 * broj_elementi
+                        Case "Подова кутия"
+                            wsKontakti.Range("L" & i.ToString).Value = 3 * broj_elementi
+                            Zs = Zs + 4 * broj_elementi
+                            'Text_Dostawka = "6 модула с монтирани 4 бр. контакта ШУКО; 2 бр. розетки RJ 45"
                         Case Else
                             Text_Dostawka = "НЕИЗВЕСТЕН ЕЛЕМЕНТ --> " & wsKontakti.Cells(i, 2).Value & " - " & wsKontakti.Cells(i, 4).Value
                     End Select
@@ -3122,6 +3126,9 @@ Public Class Form_ExcelUtilForm
                         Case "Router"
                             Text_Dostawka = "рутер (без Wi-Fi)"
                             broj_In = broj_In + broj_elementi ' Натрупва интернет розетките
+                        Case "Подова кутия"
+                            Text_Dostawka = "подова кутия с 6 модула с монтирани 4 бр. контакта ШУКО; 2 бр. розетки RJ 45"
+                            broj_In = broj_In + broj_elementi * 2 ' Натрупва интернет розетките
                     End Select
                 Case "КАБЕЛ"
                     Kabel(index_Kabel).blType = wsInternet.Cells(i, 3).Value

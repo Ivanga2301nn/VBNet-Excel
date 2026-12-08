@@ -684,9 +684,9 @@ Partial Class Form_ExcelUtilForm
         'TabPage3
         '
         Me.TabPage3.Controls.Add(Me.TableLayoutPanel2)
-        Me.TabPage3.Location = New System.Drawing.Point(4, 22)
+        Me.TabPage3.Location = New System.Drawing.Point(4, 29)
         Me.TabPage3.Name = "TabPage3"
-        Me.TabPage3.Size = New System.Drawing.Size(961, 465)
+        Me.TabPage3.Size = New System.Drawing.Size(961, 452)
         Me.TabPage3.TabIndex = 2
         Me.TabPage3.Text = "Контакти"
         Me.TabPage3.UseVisualStyleBackColor = True
@@ -716,7 +716,7 @@ Partial Class Form_ExcelUtilForm
         Me.TableLayoutPanel2.RowStyles.Add(New System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 37.0!))
         Me.TableLayoutPanel2.RowStyles.Add(New System.Windows.Forms.RowStyle())
         Me.TableLayoutPanel2.RowStyles.Add(New System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 20.0!))
-        Me.TableLayoutPanel2.Size = New System.Drawing.Size(961, 465)
+        Me.TableLayoutPanel2.Size = New System.Drawing.Size(961, 452)
         Me.TableLayoutPanel2.TabIndex = 8
         '
         'Button_Вземи_Контакти
@@ -795,9 +795,9 @@ Partial Class Form_ExcelUtilForm
         'TabPage8
         '
         Me.TabPage8.Controls.Add(Me.TabControl2)
-        Me.TabPage8.Location = New System.Drawing.Point(4, 22)
+        Me.TabPage8.Location = New System.Drawing.Point(4, 29)
         Me.TabPage8.Name = "TabPage8"
-        Me.TabPage8.Size = New System.Drawing.Size(961, 465)
+        Me.TabPage8.Size = New System.Drawing.Size(961, 452)
         Me.TabPage8.TabIndex = 7
         Me.TabPage8.Text = "Слаботокови"
         Me.TabPage8.UseVisualStyleBackColor = True
@@ -814,7 +814,7 @@ Partial Class Form_ExcelUtilForm
         Me.TabControl2.Location = New System.Drawing.Point(0, 0)
         Me.TabControl2.Name = "TabControl2"
         Me.TabControl2.SelectedIndex = 0
-        Me.TabControl2.Size = New System.Drawing.Size(961, 465)
+        Me.TabControl2.Size = New System.Drawing.Size(961, 452)
         Me.TabControl2.TabIndex = 0
         '
         'TabPage9
@@ -823,7 +823,7 @@ Partial Class Form_ExcelUtilForm
         Me.TabPage9.Location = New System.Drawing.Point(4, 29)
         Me.TabPage9.Name = "TabPage9"
         Me.TabPage9.Padding = New System.Windows.Forms.Padding(3)
-        Me.TabPage9.Size = New System.Drawing.Size(953, 432)
+        Me.TabPage9.Size = New System.Drawing.Size(953, 419)
         Me.TabPage9.TabIndex = 1
         Me.TabPage9.Text = "TV и Интернет"
         Me.TabPage9.UseVisualStyleBackColor = True
@@ -850,7 +850,7 @@ Partial Class Form_ExcelUtilForm
         Me.TableLayoutPanel5.RowStyles.Add(New System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 37.0!))
         Me.TableLayoutPanel5.RowStyles.Add(New System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 37.0!))
         Me.TableLayoutPanel5.RowStyles.Add(New System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100.0!))
-        Me.TableLayoutPanel5.Size = New System.Drawing.Size(947, 426)
+        Me.TableLayoutPanel5.Size = New System.Drawing.Size(947, 413)
         Me.TableLayoutPanel5.TabIndex = 13
         '
         'Button_Вземи_РОЗЕТКИ1
@@ -1793,10 +1793,10 @@ Partial Class Form_ExcelUtilForm
         '
         Me.TabPage4.Controls.Add(Me.TableLayoutPanel12)
         Me.TabPage4.Dock = System.Windows.Forms.DockStyle.Fill
-        Me.TabPage4.Location = New System.Drawing.Point(4, 29)
+        Me.TabPage4.Location = New System.Drawing.Point(4, 22)
         Me.TabPage4.Name = "TabPage4"
         Me.TabPage4.Padding = New System.Windows.Forms.Padding(3)
-        Me.TabPage4.Size = New System.Drawing.Size(961, 452)
+        Me.TabPage4.Size = New System.Drawing.Size(961, 465)
         Me.TabPage4.TabIndex = 8
         Me.TabPage4.Text = "Външно захранване"
         Me.TabPage4.UseVisualStyleBackColor = True
@@ -1824,7 +1824,7 @@ Partial Class Form_ExcelUtilForm
         Me.TableLayoutPanel12.RowStyles.Add(New System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 37.0!))
         Me.TableLayoutPanel12.RowStyles.Add(New System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 37.0!))
         Me.TableLayoutPanel12.RowStyles.Add(New System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100.0!))
-        Me.TableLayoutPanel12.Size = New System.Drawing.Size(955, 446)
+        Me.TableLayoutPanel12.Size = New System.Drawing.Size(955, 459)
         Me.TableLayoutPanel12.TabIndex = 24
         '
         'Button_Изчисти_ВЪНШНО_Траншея

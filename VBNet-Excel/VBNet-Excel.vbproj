@@ -225,6 +225,7 @@
     </Compile>
     <Compile Include="Tran6eq.vb" />
     <Compile Include="Zapiska.vb" />
+    <Compile Include="Токов_кръг.vb" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Form_ExcelUtilForm.resx">

@@ -24,20 +24,13 @@ Public Class FireLoopCommands
     Public Sub NUMBER_FIRE_LOOP()
         ПИЦ_РазпознайГеометрияНаКонтур()
     End Sub
-
-    ''' <summary>
-    ''' Определя толерансите за контура (6 / 12) и за блоковете (39.25 / 78.5)
-    ''' по успоредна линия в същия слой на отстояние 6, 12 или 24,
-    ''' а при липса на такава пита потребителя за мащаб [1:50/1:100].
-    ''' </summary>
     Public Sub ПИЦ_РазпознайТолеранси(startSeg As СегментТрасе)
         LoopTolerance = LoopToleranceScale50
         BlockTolerance = BlockToleranceScale50
 
-        If startSeg Is Nothing Then Return
+        If startSeg Is Nothing OrElse String.IsNullOrWhiteSpace(startSeg.LayerName) Then Return
 
         Dim doc As Document = Application.DocumentManager.MdiActiveDocument
-        If doc Is Nothing Then Return
         Dim db As Database = doc.Database
         Dim ed As Editor = doc.Editor
 
@@ -45,15 +38,19 @@ Public Class FireLoopCommands
         Dim candidateCurves As New List(Of Curve)()
 
         Using tr As Transaction = db.TransactionManager.StartTransaction()
-            Dim ms As BlockTableRecord = TryCast(tr.GetObject(db.ModelSpaceId, OpenMode.ForRead), BlockTableRecord)
+            Dim msId As ObjectId = SymbolUtilityServices.GetBlockModelSpaceId(db)
+            If msId.IsNull OrElse msId.IsErased Then Return
+
+            Dim ms As BlockTableRecord = TryCast(tr.GetObject(msId, OpenMode.ForRead), BlockTableRecord)
             If ms IsNot Nothing Then
                 For Each entId In ms
                     If entId.IsNull OrElse entId.IsErased Then Continue For
-                    Dim crv As Curve = TryCast(tr.GetObject(entId, OpenMode.ForRead), Curve)
+                    Dim dbObj As DBObject = tr.GetObject(entId, OpenMode.ForRead, False)
+                    Dim crv As Curve = TryCast(dbObj, Curve)
                     If crv Is Nothing Then Continue For
 
                     If String.Equals(crv.Layer, targetLayer, StringComparison.OrdinalIgnoreCase) AndAlso
-                       crv.ObjectId <> startSeg.ObjectId Then
+                   crv.ObjectId <> startSeg.ObjectId Then
                         candidateCurves.Add(crv)
                     End If
                 Next
@@ -93,7 +90,6 @@ Public Class FireLoopCommands
             ed.WriteMessage(vbLf & $"Избран мащаб {pkr.StringResult}. Толеранси: контур={LoopTolerance}, блок={BlockTolerance}.")
         End If
     End Sub
-
     ''' <summary>
     ''' Разпознава геометрията на затворен ПИЦ контур в слой EL_*,
     ''' верижно прескача прекъсванията по зададения контурен толеранс,
@@ -116,9 +112,7 @@ Public Class FireLoopCommands
         Dim allDonuts As New List(Of ВъзелРазклонение)()
 
         Using tr As Transaction = db.TransactionManager.StartTransaction()
-            If db IsNot Nothing AndAlso Not db.ModelSpaceId.IsNull Then
-                coreCommands.ExtractGeometryFromModelSpace(db, tr, allElSegments, allDonuts)
-            End If
+            coreCommands.ExtractGeometryFromModelSpace(db, tr, allElSegments, allDonuts)
             tr.Commit()
         End Using
 
@@ -139,10 +133,8 @@ Public Class FireLoopCommands
         Dim visitedSegmentKeys As New HashSet(Of String)()
 
         Dim currentCircle As Токов_кръг = coreCommands.ExecuteTraceTree(
-            per.ObjectId,
-            per.PickedPoint,
-            allElSegments,
-            allDonuts)
+                                          per.ObjectId,
+                                          per.PickedPoint)
 
         If currentCircle Is Nothing OrElse currentCircle.Сегменти.Count = 0 Then
             ed.WriteMessage(vbLf & "Не е открита валидна геометрия в слой EL_*.")
@@ -183,10 +175,9 @@ Public Class FireLoopCommands
             End If
 
             Dim nextCircle As Токов_кръг = coreCommands.ExecuteTraceTree(
-                nextSeg.ObjectId,
-                nextSeg.StartPoint,
-                allElSegments,
-                allDonuts)
+                                           nextSeg.ObjectId,
+                                           nextSeg.StartPoint)
+
 
             If nextCircle IsNot Nothing AndAlso nextCircle.Сегменти.Count > 0 Then
                 ПИЦ_ДобавиНовиСегменти(nextCircle.Сегменти, loopSegments, visitedSegmentKeys)
@@ -275,8 +266,6 @@ Public Class FireLoopCommands
     ''' вътрешен диаметър 0.5 (радиус 0.25) и външен 50 (радиус 25.0).
     ''' </summary>
     Private Sub ПИЦ_ПокажиМаркерПрекъсване(db As Database, pt As Point3d)
-        If db Is Nothing Then Return
-
         Const innerRadius As Double = 0.25 ' вътрешен диаметър 0.5
         Const outerRadius As Double = 25.0 ' външен диаметър 50
         Const ringWidth As Double = outerRadius - innerRadius
@@ -285,12 +274,9 @@ Public Class FireLoopCommands
         Using tr As Transaction = db.TransactionManager.StartTransaction()
             Dim space As BlockTableRecord = TryCast(tr.GetObject(db.CurrentSpaceId, OpenMode.ForWrite), BlockTableRecord)
             If space IsNot Nothing Then
-                Dim cx As Double = pt.X
-                Dim cy As Double = pt.Y
-
                 Dim donut As New Polyline()
-                donut.AddVertexAt(0, New Point2d(cx - midRadius, cy), 1.0, ringWidth, ringWidth)
-                donut.AddVertexAt(1, New Point2d(cx + midRadius, cy), 1.0, ringWidth, ringWidth)
+                donut.AddVertexAt(0, New Point2d(pt.X - midRadius, pt.Y), 1.0, ringWidth, ringWidth)
+                donut.AddVertexAt(1, New Point2d(pt.X + midRadius, pt.Y), 1.0, ringWidth, ringWidth)
                 donut.Closed = True
                 donut.ConstantWidth = ringWidth
                 donut.ColorIndex = 1 ' Червен
@@ -301,7 +287,6 @@ Public Class FireLoopCommands
             tr.Commit()
         End Using
     End Sub
-
     Private Function ПИЦ_НамериУспореднаЛинияПоОтстояние(startSeg As СегментТрасе,
                                                           candidateCurves As List(Of Curve),
                                                           distances As Double()) As Double?

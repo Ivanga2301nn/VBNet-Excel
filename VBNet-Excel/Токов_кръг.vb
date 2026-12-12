@@ -1857,6 +1857,4 @@ Public Class КръговеКоманди
                p1B.GetDistanceTo(p2A) <= tol OrElse
                p1B.GetDistanceTo(p2B) <= tol
     End Function
-
-
 End Class

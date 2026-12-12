@@ -8,7 +8,6 @@ Imports System.Collections.Generic
 Imports System.Linq
 
 Public Class FireLoopCommands
-
     ' Толеранси за разпознаване на контура (сегменти / прекъсвания по трасето)
     Public Const LoopToleranceScale50 As Double = 6.0
     Public Const LoopToleranceScale100 As Double = 12.0
@@ -22,44 +21,85 @@ Public Class FireLoopCommands
 
     <CommandMethod("NUMBER_FIRE_LOOP")>
     Public Sub NUMBER_FIRE_LOOP()
-        ПИЦ_РазпознайГеометрияНаКонтур()
-    End Sub
-    Public Sub ПИЦ_РазпознайТолеранси(startSeg As СегментТрасе)
-        LoopTolerance = LoopToleranceScale50
-        BlockTolerance = BlockToleranceScale50
-
-        If startSeg Is Nothing OrElse String.IsNullOrWhiteSpace(startSeg.LayerName) Then Return
-
         Dim doc As Document = Application.DocumentManager.MdiActiveDocument
         Dim db As Database = doc.Database
         Dim ed As Editor = doc.Editor
 
-        Dim targetLayer As String = startSeg.LayerName
-        Dim candidateCurves As New List(Of Curve)()
+        Dim util As New CommonUtil()
+        Dim ss As SelectionSet = util.GetObjects("LINE",
+                                                 vbLf & "Избери началена линия за пожарен контур (EL_*): ",
+                                                 allowMultiple:=False,
+                                                 doc:=doc)
+        Dim selectedLineId As ObjectId = ObjectId.Null
+        If ss IsNot Nothing AndAlso ss.Count > 0 Then
+            selectedLineId = ss.Item(0).ObjectId
+        Else
+            Return
+        End If
 
+        Dim startSeg As СегментТрасе = Nothing
         Using tr As Transaction = db.TransactionManager.StartTransaction()
-            Dim msId As ObjectId = SymbolUtilityServices.GetBlockModelSpaceId(db)
-            If msId.IsNull OrElse msId.IsErased Then Return
-
-            Dim ms As BlockTableRecord = TryCast(tr.GetObject(msId, OpenMode.ForRead), BlockTableRecord)
-            If ms IsNot Nothing Then
-                For Each entId In ms
-                    If entId.IsNull OrElse entId.IsErased Then Continue For
-                    Dim dbObj As DBObject = tr.GetObject(entId, OpenMode.ForRead, False)
-                    Dim crv As Curve = TryCast(dbObj, Curve)
-                    If crv Is Nothing Then Continue For
-
-                    If String.Equals(crv.Layer, targetLayer, StringComparison.OrdinalIgnoreCase) AndAlso
-                   crv.ObjectId <> startSeg.ObjectId Then
-                        candidateCurves.Add(crv)
-                    End If
-                Next
-            End If
+            Dim ent As Entity = TryCast(tr.GetObject(selectedLineId, OpenMode.ForRead), Entity)
+            Dim coreCommands As New КръговеКоманди()
+            Dim allElSegments As New List(Of СегментТрасе)()
+                Dim allDonuts As New List(Of ВъзелРазклонение)()
+                coreCommands.ExtractGeometryFromModelSpace(db, tr, allElSegments, allDonuts)
+                startSeg = allElSegments _
+                    .Where(Function(s) s.ObjectId = selectedLineId) _
+                    .OrderBy(Function(s) s.DistanceToPoint(ent.GeometricExtents.MinPoint)) _
+                    .FirstOrDefault()
             tr.Commit()
         End Using
+        ПИЦ_РазпознайТолеранси(doc, db, ed, startSeg)
 
-        Dim distancesToCheck As Double() = {6.0, 12.0, 24.0}
-        Dim matchedDistance As Double? = ПИЦ_НамериУспореднаЛинияПоОтстояние(startSeg, candidateCurves, distancesToCheck)
+        ПИЦ_РазпознайГеометрияНаКонтур()
+    End Sub
+    Public Sub ПИЦ_РазпознайТолеранси(doc As Document, db As Database, ed As Editor, startSeg As СегментТрасе)
+        LoopTolerance = LoopToleranceScale50
+        BlockTolerance = BlockToleranceScale50
+
+        Dim dirStart As Vector2d = ПИЦ_ПосокаСегмент2D(startSeg)
+        Dim midPt As New Point3d((startSeg.StartPoint.X + startSeg.EndPoint.X) * 0.5,
+                                 (startSeg.StartPoint.Y + startSeg.EndPoint.Y) * 0.5,
+                                 startSeg.StartPoint.Z
+                                 )
+
+        Dim matchedDistance As Double? = Nothing
+        Const eps As Double = 0.5
+        Const parallelCosThreshold As Double = 0.99
+
+        Using tr As Transaction = db.TransactionManager.StartTransaction()
+            ' Отваря BlockTable за четене, за да получи достъп до всички
+            ' блокови записи в чертожната база данни.
+            Dim bt As BlockTable = CType(tr.GetObject(db.BlockTableId, OpenMode.ForRead), BlockTable)
+            ' Обхожда всички записи в BlockTable.
+            For Each btrId As ObjectId In bt
+                ' Отваря текущия BlockTableRecord за четене.
+                Dim btr As BlockTableRecord = CType(tr.GetObject(btrId, OpenMode.ForRead), BlockTableRecord)
+                ' Обхожда всички обекти, съдържащи се в текущия блоков запис.
+                For Each entId As ObjectId In btr
+                    ' Пропуска началния сегмент, за да не бъде сравняван със самия себе си.
+                    If entId = startSeg.ObjectId Then Continue For
+                    ' Опитва да получи обекта като Line.
+                    ' Обектите от друг тип не участват в търсенето.
+                    Dim ln As Line = TryCast(tr.GetObject(entId, OpenMode.ForRead), Line)
+                    If ln Is Nothing Then Continue For
+                    ' Допуска за проверка само линии, разположени на същия слой
+                    ' като началния сегмент. Сравнението не е чувствително към регистъра.
+                    If Not String.Equals(ln.Layer, startSeg.LayerName, StringComparison.OrdinalIgnoreCase) Then Continue For
+                    ' Измерва отстоянието на намерената линия спрямо зададената
+                    ' начална посока и средна точка, като проверява допустимите
+                    ' разстояния и използва зададените числени допуски.
+                    matchedDistance = ПИЦ_ИзмериОтстояниеДоКрива(ln, dirStart, midPt, {6.0, 12.0, 24.0}, eps, parallelCosThreshold)
+                    ' При успешно измерване прекратява обхождането на текущия блоков запис.
+                    If matchedDistance.HasValue Then Exit For
+                Next
+                ' При намерено съвпадение прекратява и обхождането на BlockTable.
+                If matchedDistance.HasValue Then Exit For
+            Next
+            ' Потвърждава транзакцията.
+            tr.Commit()
+        End Using
 
         If matchedDistance.HasValue Then
             Select Case matchedDistance.Value
@@ -71,11 +111,11 @@ Public Class FireLoopCommands
                     BlockTolerance = BlockToleranceScale100
             End Select
 
-            ed.WriteMessage(vbLf & $"Открита успоредна линия в слой '{targetLayer}' на отстояние {matchedDistance.Value}. Толеранси: контур={LoopTolerance}, блок={BlockTolerance}.")
+            ed.WriteMessage(vbLf & $"Открита успоредна линия в слой '{startSeg.LayerName}' на отстояние {matchedDistance.Value}. Толеранси: контур={LoopTolerance}, блок={BlockTolerance}.")
             Return
         End If
 
-        Dim pko As New PromptKeywordOptions(vbLf & "Не е открита успоредна линия на 6, 12 или 24. Избери мащаб [1:50/1:100]: ", "1:50 1:100")
+        Dim pko As New PromptKeywordOptions(vbLf & "Избери мащаб [1:50/1:100]: ", "1:50 1:100")
         pko.AllowNone = False
         Dim pkr As PromptResult = ed.GetKeywords(pko)
 
@@ -90,6 +130,29 @@ Public Class FireLoopCommands
             ed.WriteMessage(vbLf & $"Избран мащаб {pkr.StringResult}. Толеранси: контур={LoopTolerance}, блок={BlockTolerance}.")
         End If
     End Sub
+    Private Function ПИЦ_ИзмериОтстояниеДоКрива(crv As Curve,
+                                            dirStart As Vector2d,
+                                            midPt As Point3d,
+                                            distances As Double(),
+                                            eps As Double,
+                                            parallelCosThreshold As Double) As Double?
+        If crv Is Nothing OrElse dirStart.Length < 0.000001 Then Return Nothing
+
+        Dim candDir As Vector2d = ПИЦ_ПосокаКрива2D(crv)
+        If candDir.Length < 0.000001 Then Return Nothing
+        If Math.Abs(dirStart.DotProduct(candDir)) < parallelCosThreshold Then Return Nothing
+
+        Dim closestPt As Point3d = crv.GetClosestPointTo(New Point3d(midPt.X, midPt.Y, crv.StartPoint.Z), False)
+        Dim actualDist As Double = New Point2d(midPt.X, midPt.Y).GetDistanceTo(New Point2d(closestPt.X, closestPt.Y))
+
+        For Each targetDist In distances
+            If Math.Abs(actualDist - targetDist) <= eps Then
+                Return targetDist
+            End If
+        Next
+
+        Return Nothing
+    End Function
     ''' <summary>
     ''' Разпознава геометрията на затворен ПИЦ контур в слой EL_*,
     ''' верижно прескача прекъсванията по зададения контурен толеранс,
@@ -127,7 +190,7 @@ Public Class FireLoopCommands
         End If
 
         ' Определяне на толерансите спрямо избрания начален сегмент
-        ПИЦ_РазпознайТолеранси(pickedSeg)
+        ПИЦ_РазпознайТолеранси(doc, db, ed, pickedSeg)
         Dim activeLoopTolerance As Double = If(overrideLoopTolerance.HasValue, overrideLoopTolerance.Value, LoopTolerance)
 
         Dim visitedSegmentKeys As New HashSet(Of String)()

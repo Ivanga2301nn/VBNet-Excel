@@ -19,6 +19,10 @@ Public Class FireLoopCommands
     Public Property LoopTolerance As Double = LoopToleranceScale50
     Public Property BlockTolerance As Double = BlockToleranceScale50
 
+    Public Property startSeg As СегментТрасе = Nothing
+    Public Property endSeg As СегментТрасе = Nothing
+
+
     <CommandMethod("NUMBER_FIRE_LOOP")>
     Public Sub NUMBER_FIRE_LOOP()
         Dim doc As Document = Application.DocumentManager.MdiActiveDocument
@@ -37,7 +41,7 @@ Public Class FireLoopCommands
             Return
         End If
 
-        Dim startSeg As СегментТрасе = Nothing
+
         Using tr As Transaction = db.TransactionManager.StartTransaction()
             Dim ent As Entity = TryCast(tr.GetObject(selectedLineId, OpenMode.ForRead), Entity)
             Dim coreCommands As New КръговеКоманди()
@@ -50,54 +54,63 @@ Public Class FireLoopCommands
                     .FirstOrDefault()
             tr.Commit()
         End Using
-        ПИЦ_РазпознайТолеранси(doc, db, ed, startSeg)
+        ПИЦ_РазпознайТолеранси(doc, db, ed)
 
-        ПИЦ_РазпознайГеометрияНаКонтур()
+        ПИЦ_РазпознайГеометрияНаКонтур(doc, db, ed)
     End Sub
-    Public Sub ПИЦ_РазпознайТолеранси(doc As Document, db As Database, ed As Editor, startSeg As СегментТрасе)
+    Public Sub ПИЦ_РазпознайТолеранси(doc As Document, db As Database, ed As Editor)
         LoopTolerance = LoopToleranceScale50
         BlockTolerance = BlockToleranceScale50
+        endSeg = Nothing
+
+        If startSeg Is Nothing Then Return
 
         Dim dirStart As Vector2d = ПИЦ_ПосокаСегмент2D(startSeg)
-        Dim midPt As New Point3d((startSeg.StartPoint.X + startSeg.EndPoint.X) * 0.5,
-                                 (startSeg.StartPoint.Y + startSeg.EndPoint.Y) * 0.5,
-                                 startSeg.StartPoint.Z
-                                 )
+        Dim midPt As New Point3d(
+        (startSeg.StartPoint.X + startSeg.EndPoint.X) * 0.5,
+        (startSeg.StartPoint.Y + startSeg.EndPoint.Y) * 0.5,
+        startSeg.StartPoint.Z
+    )
 
         Dim matchedDistance As Double? = Nothing
+        Dim matchedLine As Line = Nothing
         Const eps As Double = 0.5
         Const parallelCosThreshold As Double = 0.99
 
         Using tr As Transaction = db.TransactionManager.StartTransaction()
-            ' Отваря BlockTable за четене, за да получи достъп до всички
-            ' блокови записи в чертожната база данни.
             Dim bt As BlockTable = CType(tr.GetObject(db.BlockTableId, OpenMode.ForRead), BlockTable)
-            ' Обхожда всички записи в BlockTable.
+
             For Each btrId As ObjectId In bt
-                ' Отваря текущия BlockTableRecord за четене.
                 Dim btr As BlockTableRecord = CType(tr.GetObject(btrId, OpenMode.ForRead), BlockTableRecord)
-                ' Обхожда всички обекти, съдържащи се в текущия блоков запис.
+
                 For Each entId As ObjectId In btr
-                    ' Пропуска началния сегмент, за да не бъде сравняван със самия себе си.
                     If entId = startSeg.ObjectId Then Continue For
-                    ' Опитва да получи обекта като Line.
-                    ' Обектите от друг тип не участват в търсенето.
+
                     Dim ln As Line = TryCast(tr.GetObject(entId, OpenMode.ForRead), Line)
-                    If ln Is Nothing Then Continue For
-                    ' Допуска за проверка само линии, разположени на същия слой
-                    ' като началния сегмент. Сравнението не е чувствително към регистъра.
-                    If Not String.Equals(ln.Layer, startSeg.LayerName, StringComparison.OrdinalIgnoreCase) Then Continue For
-                    ' Измерва отстоянието на намерената линия спрямо зададената
-                    ' начална посока и средна точка, като проверява допустимите
-                    ' разстояния и използва зададените числени допуски.
-                    matchedDistance = ПИЦ_ИзмериОтстояниеДоКрива(ln, dirStart, midPt, {6.0, 12.0, 24.0}, eps, parallelCosThreshold)
-                    ' При успешно измерване прекратява обхождането на текущия блоков запис.
-                    If matchedDistance.HasValue Then Exit For
+                    If ln Is Nothing OrElse Not String.Equals(ln.Layer, startSeg.LayerName, StringComparison.OrdinalIgnoreCase) Then Continue For
+
+                    Dim dist As Double? = ПИЦ_ИзмериОтстояниеДоКрива(ln, dirStart, midPt, {6.0, 12.0, 24.0}, eps, parallelCosThreshold)
+                    If dist.HasValue Then
+                        matchedDistance = dist
+                        matchedLine = ln
+                        Exit For
+                    End If
                 Next
-                ' При намерено съвпадение прекратява и обхождането на BlockTable.
+
                 If matchedDistance.HasValue Then Exit For
             Next
-            ' Потвърждава транзакцията.
+
+            If matchedLine IsNot Nothing Then
+                endSeg = New СегментТрасе With {
+                .ObjectId = matchedLine.ObjectId,
+                .SegmentIndex = 0,
+                .StartPoint = matchedLine.StartPoint,
+                .EndPoint = matchedLine.EndPoint,
+                .LayerName = matchedLine.Layer,
+                .CurveEnt = matchedLine
+            }
+            End If
+
             tr.Commit()
         End Using
 
@@ -158,18 +171,12 @@ Public Class FireLoopCommands
     ''' верижно прескача прекъсванията по зададения контурен толеранс,
     ''' рисува маркер (донат) при липса на следващ сегмент и маркира обходените сегменти.
     ''' </summary>
-    Public Function ПИЦ_РазпознайГеометрияНаКонтур(Optional overrideLoopTolerance As Double? = Nothing) As List(Of СегментТрасе)
+    Public Function ПИЦ_РазпознайГеометрияНаКонтур(doc As Document,
+                                               db As Database,
+                                               ed As Editor) As List(Of СегментТрасе)
+
+
         Dim loopSegments As New List(Of СегментТрасе)()
-
-        Dim doc As Document = Application.DocumentManager.MdiActiveDocument
-        If doc Is Nothing Then Return loopSegments
-        Dim db As Database = doc.Database
-        Dim ed As Editor = doc.Editor
-
-        Dim peo As New PromptEntityOptions(vbLf & "Избери начален елемент от пожарен контур (EL_*): ")
-        Dim per As PromptEntityResult = ed.GetEntity(peo)
-        If per.Status <> PromptStatus.OK Then Return loopSegments
-
         Dim coreCommands As New КръговеКоманди()
         Dim allElSegments As New List(Of СегментТрасе)()
         Dim allDonuts As New List(Of ВъзелРазклонение)()
@@ -179,89 +186,95 @@ Public Class FireLoopCommands
             tr.Commit()
         End Using
 
-        Dim pickedSeg As СегментТрасе = allElSegments _
-            .Where(Function(s) s.ObjectId = per.ObjectId) _
-            .OrderBy(Function(s) s.DistanceToPoint(per.PickedPoint)) _
-            .FirstOrDefault()
-
-        If pickedSeg Is Nothing Then
-            ed.WriteMessage(vbLf & "Избраният обект не е разпознат в слой EL_*.")
-            Return loopSegments
-        End If
-
-        ' Определяне на толерансите спрямо избрания начален сегмент
-        ПИЦ_РазпознайТолеранси(doc, db, ed, pickedSeg)
-        Dim activeLoopTolerance As Double = If(overrideLoopTolerance.HasValue, overrideLoopTolerance.Value, LoopTolerance)
-
-        Dim visitedSegmentKeys As New HashSet(Of String)()
-
-        Dim currentCircle As Токов_кръг = coreCommands.ExecuteTraceTree(
-                                          per.ObjectId,
-                                          per.PickedPoint)
-
-        If currentCircle Is Nothing OrElse currentCircle.Сегменти.Count = 0 Then
-            ed.WriteMessage(vbLf & "Не е открита валидна геометрия в слой EL_*.")
-            Return loopSegments
-        End If
-
-        ПИЦ_ДобавиНовиСегменти(currentCircle.Сегменти, loopSegments, visitedSegmentKeys)
-
-        Dim startAnchorSeg As СегментТрасе = loopSegments.First()
-        Dim currentSeg As СегментТрасе = loopSegments.Last()
-
-        Const maxSteps As Integer = 500
-        Dim stepCount As Integer = 0
-
-        While stepCount < maxSteps
-            stepCount += 1
-
-            Dim nextSeg As СегментТрасе = ПИЦ_НамериСледващСегментПриПрекъсване(
-                currentSeg,
-                allElSegments,
-                visitedSegmentKeys,
-                activeLoopTolerance)
-
-            If nextSeg Is Nothing Then
-                Dim breakPt As Point3d = currentSeg.EndPoint
-                ed.WriteMessage(vbLf & $"Няма следващ сегмент в зададения толеранс ({activeLoopTolerance}). Контурът може да е незатворен.")
-                ed.WriteMessage(vbLf & $"Прекъсване около точка: X={breakPt.X:F2}, Y={breakPt.Y:F2}")
-                ПИЦ_ПокажиМаркерПрекъсване(db, breakPt)
-                Exit While
-            End If
-
-            ' Проверка дали сме се върнали близо до началния сегмент (затваряне на контура)
-            Dim distToStart As Double = ПИЦ_РазстояниеМеждуСегменти(nextSeg, startAnchorSeg)
-            If loopSegments.Count > 1 AndAlso distToStart <= activeLoopTolerance Then
-                ПИЦ_ДобавиНовиСегменти(New List(Of СегментТрасе) From {nextSeg}, loopSegments, visitedSegmentKeys)
-                ed.WriteMessage(vbLf & $"Контурът е затворен. Общо сегменти: {loopSegments.Count}")
-                Exit While
-            End If
-
-            Dim nextCircle As Токов_кръг = coreCommands.ExecuteTraceTree(
-                                           nextSeg.ObjectId,
-                                           nextSeg.StartPoint)
 
 
-            If nextCircle IsNot Nothing AndAlso nextCircle.Сегменти.Count > 0 Then
-                ПИЦ_ДобавиНовиСегменти(nextCircle.Сегменти, loopSegments, visitedSegmentKeys)
-                currentSeg = loopSegments.Last()
-            Else
-                ПИЦ_ДобавиНовиСегменти(New List(Of СегментТрасе) From {nextSeg}, loopSegments, visitedSegmentKeys)
-                currentSeg = nextSeg
-            End If
-        End While
 
-        ' Маркиране на обходените сегменти в чертежа
-        Dim selectedIds As New HashSet(Of ObjectId)()
-        For Each seg In loopSegments
-            If seg IsNot Nothing AndAlso Not seg.ObjectId.IsNull Then
-                selectedIds.Add(seg.ObjectId)
-            End If
-        Next
 
-        If selectedIds.Count > 0 Then
-            ed.SetImpliedSelection(selectedIds.ToArray())
-        End If
+
+
+
+
+
+        'Dim pickedSeg As СегментТрасе = allElSegments _
+        '    .Where(Function(s) s.ObjectId = per.ObjectId) _
+        '    .OrderBy(Function(s) s.DistanceToPoint(per.PickedPoint)) _
+        '    .FirstOrDefault()
+
+        'If pickedSeg Is Nothing Then
+        '    ed.WriteMessage(vbLf & "Избраният обект не е разпознат в слой EL_*.")
+        '    Return loopSegments
+        'End If
+
+
+        'Dim visitedSegmentKeys As New HashSet(Of String)()
+
+        'Dim currentCircle As Токов_кръг = coreCommands.ExecuteTraceTree(
+        '                                  per.ObjectId,
+        '                                  per.PickedPoint)
+
+        'If currentCircle Is Nothing OrElse currentCircle.Сегменти.Count = 0 Then
+        '    ed.WriteMessage(vbLf & "Не е открита валидна геометрия в слой EL_*.")
+        '    Return loopSegments
+        'End If
+
+        'ПИЦ_ДобавиНовиСегменти(currentCircle.Сегменти, loopSegments, visitedSegmentKeys)
+
+        'Dim startAnchorSeg As СегментТрасе = loopSegments.First()
+        'Dim currentSeg As СегментТрасе = loopSegments.Last()
+
+        'Const maxSteps As Integer = 500
+        'Dim stepCount As Integer = 0
+
+        'While stepCount < maxSteps
+        '    stepCount += 1
+
+        '    Dim nextSeg As СегментТрасе = ПИЦ_НамериСледващСегментПриПрекъсване(
+        '        currentSeg,
+        '        allElSegments,
+        '        visitedSegmentKeys,
+        '        activeLoopTolerance)
+
+        '    If nextSeg Is Nothing Then
+        '        Dim breakPt As Point3d = currentSeg.EndPoint
+        '        ed.WriteMessage(vbLf & $"Няма следващ сегмент в зададения толеранс ({activeLoopTolerance}). Контурът може да е незатворен.")
+        '        ed.WriteMessage(vbLf & $"Прекъсване около точка: X={breakPt.X:F2}, Y={breakPt.Y:F2}")
+        '        ПИЦ_ПокажиМаркерПрекъсване(db, breakPt)
+        '        Exit While
+        '    End If
+
+        '    ' Проверка дали сме се върнали близо до началния сегмент (затваряне на контура)
+        '    Dim distToStart As Double = ПИЦ_РазстояниеМеждуСегменти(nextSeg, startAnchorSeg)
+        '    If loopSegments.Count > 1 AndAlso distToStart <= activeLoopTolerance Then
+        '        ПИЦ_ДобавиНовиСегменти(New List(Of СегментТрасе) From {nextSeg}, loopSegments, visitedSegmentKeys)
+        '        ed.WriteMessage(vbLf & $"Контурът е затворен. Общо сегменти: {loopSegments.Count}")
+        '        Exit While
+        '    End If
+
+        '    Dim nextCircle As Токов_кръг = coreCommands.ExecuteTraceTree(
+        '                                   nextSeg.ObjectId,
+        '                                   nextSeg.StartPoint)
+
+
+        '    If nextCircle IsNot Nothing AndAlso nextCircle.Сегменти.Count > 0 Then
+        '        ПИЦ_ДобавиНовиСегменти(nextCircle.Сегменти, loopSegments, visitedSegmentKeys)
+        '        currentSeg = loopSegments.Last()
+        '    Else
+        '        ПИЦ_ДобавиНовиСегменти(New List(Of СегментТрасе) From {nextSeg}, loopSegments, visitedSegmentKeys)
+        '        currentSeg = nextSeg
+        '    End If
+        'End While
+
+        '' Маркиране на обходените сегменти в чертежа
+        'Dim selectedIds As New HashSet(Of ObjectId)()
+        'For Each seg In loopSegments
+        '    If seg IsNot Nothing AndAlso Not seg.ObjectId.IsNull Then
+        '        selectedIds.Add(seg.ObjectId)
+        '    End If
+        'Next
+
+        'If selectedIds.Count > 0 Then
+        '    ed.SetImpliedSelection(selectedIds.ToArray())
+        'End If
 
         Return loopSegments
     End Function

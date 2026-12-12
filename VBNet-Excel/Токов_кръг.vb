@@ -413,8 +413,8 @@ Public Class КръговеКоманди
             End If
 
             Dim startSeg As СегментТрасе = If(initialPickedPoint.HasValue,
-            candidateSegments.OrderBy(Function(s) s.DistanceToPoint(pickedPt)).FirstOrDefault(),
-            candidateSegments.FirstOrDefault())
+                                           candidateSegments.OrderBy(Function(s) s.DistanceToPoint(pickedPt)).FirstOrDefault(),
+                                           candidateSegments.FirstOrDefault())
 
             If startSeg Is Nothing Then Return Nothing
 
@@ -720,7 +720,8 @@ Public Class КръговеКоманди
     ''' </returns>
     Private Function BuildCircleGeometryFromExisting(allSegments As List(Of СегментТрасе),
                                                      allDonuts As List(Of ВъзелРазклонение),
-                                                     pickedObjId As ObjectId, pickedPt As Point3d,
+                                                     pickedObjId As ObjectId,
+                                                     pickedPt As Point3d,
                                                      ed As Editor) As Токов_кръг
 
         ' Определяне на началния сегмент от избрания AutoCAD обект.

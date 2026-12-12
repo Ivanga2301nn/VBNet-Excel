@@ -348,123 +348,91 @@ Public Class КръговеКоманди
         peo.AddAllowedClass(GetType(Spline), True)
     End Sub
 
-
     ' --------------------------------------------------------------------------
     ' КОМАНДА TEST_TREE — обхожда линии, полилинии, дъги, сплайнове и Donut възли
     ' --------------------------------------------------------------------------
-
-    ''' <summary>
-    ''' Тестова команда за обхождане и изграждане на структурата на токов кръг
-    ''' въз основа на избран геометричен елемент от слой EL_*.
-    ''' 
-    ''' Командата извършва следните действия:
-    ''' 1. Изисква от потребителя да избере начален геометричен елемент.
-    ''' 2. Извлича геометричните сегменти и възлите на разклонение (Donut)
-    '''    от ModelSpace.
-    ''' 3. Определя началния сегмент въз основа на избрания обект
-    '''    и точката, в която потребителят го е посочил.
-    ''' 4. Изгражда структурата на токовия кръг чрез рекурсивно или
-    '''    последователно обхождане посредством TraverseTree.
-    ''' 5. Проверява и преброява специалните геометрични обекти
-    '''    в обходеното трасе.
-    ''' 6. Събира ObjectId идентификаторите на намерените сегменти
-    '''    и възли на разклонение.
-    ''' 7. Маркира откритите геометрични обекти в чертежа.
-    ''' 8. Извежда обобщена информация за резултата от обхождането.
-    ''' 
-    ''' При откриване на полилинии извежда допълнително предупреждение,
-    ''' че те не са разбивани по време на операцията.
-    ''' </summary>
     <CommandMethod("TEST_TREE")>
     Public Sub TestTraceTree()
-
-        ' Вземане на активния чертеж, неговата база данни и редактора.
         Dim doc As Document = Application.DocumentManager.MdiActiveDocument
+        If doc Is Nothing Then Return
+        Dim ed As Editor = doc.Editor
+
+        Dim resultCircle As Токов_кръг = ExecuteTraceTree()
+        If resultCircle Is Nothing Then Return
+
+        Dim idsToSelect As New HashSet(Of ObjectId)
+        For Each seg In resultCircle.Сегменти
+            idsToSelect.Add(seg.ObjectId)
+        Next
+        For Each d In resultCircle.Разклонения
+            idsToSelect.Add(d.ObjectId)
+        Next
+
+        ed.SetImpliedSelection(idsToSelect.ToArray())
+        ed.WriteMessage(vbLf & $"Намерени: {resultCircle.Сегменти.Count} сегмента, {resultCircle.Разклонения.Count} разклонения (Donut). Слой/Кабел: {resultCircle.ТипКабел}")
+    End Sub
+
+    Public Function ExecuteTraceTree(Optional initialEntityId As ObjectId = Nothing,
+                               Optional initialPickedPoint As Point3d? = Nothing) As Токов_кръг
+        Dim doc As Document = Application.DocumentManager.MdiActiveDocument
+        If doc Is Nothing Then Return Nothing
         Dim db As Database = doc.Database
         Dim ed As Editor = doc.Editor
 
-        ' Подготовка на избора на начален геометричен елемент
-        ' от слой EL_*.
-        Dim peo As New PromptEntityOptions(vbLf & "Избери начален елемент от токов кръг (EL_*): ")
-        ConfigureTraceEntityPrompt(peo)
+        Dim targetId As ObjectId = initialEntityId
+        Dim pickedPt As Point3d = If(initialPickedPoint.HasValue, initialPickedPoint.Value, Point3d.Origin)
 
-        ' Изчакване на избор от потребителя.
-        ' При отказ или неуспешен избор командата приключва.
-        Dim per As PromptEntityResult = ed.GetEntity(peo)
-        If per.Status <> PromptStatus.OK Then Return
+        If targetId.IsNull Then
+            Dim peo As New PromptEntityOptions(vbLf & "Избери начален елемент от токов кръг (EL_*): ")
+            ConfigureTraceEntityPrompt(peo)
 
-        ' Създаване на нов обект, който ще съдържа резултата
-        ' от обхождането на избрания токов кръг.
+            Dim per As PromptEntityResult = ed.GetEntity(peo)
+            If per.Status <> PromptStatus.OK Then Return Nothing
+
+            targetId = per.ObjectId
+            pickedPt = per.PickedPoint
+        End If
+
+        If targetId.IsNull Then Return Nothing
+
         Dim кръг As New Токов_кръг()
-
-        ' Броячи за специалните геометрични обекти,
-        ' открити в структурата на токовия кръг.
         Dim polylineCount As Integer = 0
         Dim arcCount As Integer = 0
         Dim splineCount As Integer = 0
-        ' Транзакция за извличане и обработка на геометрията от ModelSpace.
+
         Using tr As Transaction = db.TransactionManager.StartTransaction()
-            ' Списък на геометричните сегменти от трасето.
             Dim allSegments As New List(Of СегментТрасе)
-            ' Списък на възлите на разклонение (Donut).
             Dim allDonuts As New List(Of ВъзелРазклонение)
-            ' Извличане на геометричните обекти от ModelSpace.
+
             ExtractGeometryFromModelSpace(db, tr, allSegments, allDonuts)
-            ' Получаване на точката, в която потребителят е избрал обекта.
-            Dim pickedPt As Point3d = per.PickedPoint
-            ' Определяне на началния сегмент:
-            ' 1. Търсят се сегменти, които принадлежат на избрания ObjectId.
-            ' 2. Сегментите се подреждат според разстоянието им до избраната точка.
-            ' 3. Взема се първият сегмент от подредения резултат.
-            Dim startSeg As СегментТрасе = allSegments _
-                            .Where(Function(s) s.ObjectId = per.ObjectId) _
-                            .OrderBy(Function(s) s.DistanceToPoint(pickedPt)) _
-                            .FirstOrDefault()
-            ' Проверка дали избраният обект е разпознат като сегмент
-            ' от геометрията на токовия кръг.
-            If startSeg Is Nothing Then
+
+            Dim candidateSegments = allSegments.Where(Function(s) s.ObjectId = targetId).ToList()
+            If candidateSegments.Count = 0 Then
                 ed.WriteMessage(vbLf & "Избраният обект не е в слой EL_*.")
-                Return
+                Return Nothing
             End If
-            ' Записване на името на слоя на началния сегмент
-            ' като тип кабел на изграждания токов кръг.
+
+            Dim startSeg As СегментТрасе = If(initialPickedPoint.HasValue,
+            candidateSegments.OrderBy(Function(s) s.DistanceToPoint(pickedPt)).FirstOrDefault(),
+            candidateSegments.FirstOrDefault())
+
+            If startSeg Is Nothing Then Return Nothing
+
             кръг.ТипКабел = startSeg.LayerName
-            ' Обхождане на свързаната геометрия и изграждане
-            ' на структурата на токовия кръг.
             TraverseTree(startSeg, allSegments, allDonuts, кръг)
-            ' Преброяване на специалните геометрични обекти
-            ' в рамките на изградената структура.
             CountSpecialCurvesInCircle(tr, кръг, polylineCount, arcCount, splineCount)
-            ' Потвърждаване на транзакцията.
+
             tr.Commit()
         End Using
-        ' Подготовка на множество от ObjectId идентификатори
-        ' на всички геометрични обекти, които трябва да бъдат маркирани.
-        ' HashSet предотвратява добавянето на един и същ идентификатор повече от веднъж.
-        Dim idsToSelect As New HashSet(Of ObjectId)
-        ' Добавяне на всички намерени геометрични сегменти.
-        For Each seg In кръг.Сегменти
-            idsToSelect.Add(seg.ObjectId)
-        Next
-        ' Добавяне на всички намерени възли на разклонение (Donut).
-        For Each d In кръг.Разклонения
-            idsToSelect.Add(d.ObjectId)
-        Next
-        ' Маркиране на събраните геометрични обекти в чертежа.
-        ed.SetImpliedSelection(idsToSelect.ToArray())
-        ' Извеждане на обобщена информация за резултата от обхождането:
-        ' брой сегменти, брой разклонения и име на слоя/типа кабел.
-        ed.WriteMessage(vbLf & $"Намерени: {кръг.Сегменти.Count} сегмента, {кръг.Разклонения.Count} разклонения (Donut). Слой/Кабел: {кръг.ТипКабел}")
 
-        ' Ако са открити полилинии, извеждане на предупреждение.
-        ' Съобщението уточнява, че полилиниите не са разбивани
-        ' по време на обхождането.
         If polylineCount > 0 Then
             MsgBox($"В обходеното трасе са открити {polylineCount} полилинии (не са разбивани).",
                MsgBoxStyle.Exclamation Or MsgBoxStyle.OkOnly,
                "Предупреждение — полилинии")
         End If
-    End Sub
+
+        Return кръг
+    End Function
 
     ' --------------------------------------------------------------------------
     ' КОМАНДА SET_CIRCLE_ATTR: геометрия -> свързани блокове -> номер -> атрибут "КРЪГ"
@@ -588,7 +556,6 @@ Public Class КръговеКоманди
     ' --------------------------------------------------------------------------
     ' Помощни методи за геометрия, блокове и атрибути
     ' --------------------------------------------------------------------------
-
     ''' <summary>
     ''' Преброява уникалните геометрични обекти от тип Polyline, Arc и Spline,
     ''' които участват в сегментите на зададен токов кръг.
@@ -711,8 +678,6 @@ Public Class КръговеКоманди
             End If
         Next
     End Sub
-
-
     ''' <summary>
     ''' Изгражда геометричната структура на токов кръг
     ''' въз основа на вече извлечени геометрични сегменти и възли на разклонение.
@@ -827,7 +792,7 @@ Public Class КръговеКоманди
     ''' Колекция, в която се добавят разпознатите възли на разклонение.
     ''' </param>
     ''' </summary>
-    Private Sub ExtractGeometryFromModelSpace(db As Database, tr As Transaction,
+    Public Sub ExtractGeometryFromModelSpace(db As Database, tr As Transaction,
                                               ByRef segments As List(Of СегментТрасе),
                                               ByRef donuts As List(Of ВъзелРазклонение))
 
@@ -1032,8 +997,6 @@ Public Class КръговеКоманди
             End If
         Next
     End Sub
-
-
     ''' <summary>
     ''' Извлича разпознатите блокови препратки от ModelSpace на чертежа.
     ''' За всеки блок извлича ефективното му име, стойностите на атрибутите
@@ -1094,7 +1057,6 @@ Public Class КръговеКоманди
             End If
         Next
     End Sub
-
     ''' <summary>
     ''' Свързва разпознатите блокове с подадения токов кръг според
     ''' разстоянието им до сегментите на трасето и разклоненията в кръга.
@@ -1194,8 +1156,6 @@ Public Class КръговеКоманди
             кръг.Блокове.Add(blk)
         Next
     End Sub
-
-
     ''' <summary>
     ''' Променя стойността на атрибут на блокова референция (BlockReference),
     ''' като идентифицира атрибута по неговия TAG.
@@ -1273,9 +1233,6 @@ Public Class КръговеКоманди
         ' връща False.
         Return False
     End Function
-
-
-
     ''' <summary>
     ''' Проверява дали подадената полилиния представлява затворена окръжност,
     ''' съставена от две дъги, всяка от които представлява полуокръжност.

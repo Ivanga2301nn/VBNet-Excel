@@ -729,9 +729,9 @@ Public Class КръговеКоманди
         ' те се подреждат според разстоянието си до точката на избиране.
         ' Избира се сегментът с най-малко разстояние.
         Dim startSeg As СегментТрасе = allSegments _
-        .Where(Function(s) s.ObjectId = pickedObjId) _
-        .OrderBy(Function(s) s.DistanceToPoint(pickedPt)) _
-        .FirstOrDefault()
+                                       .Where(Function(s) s.ObjectId = pickedObjId) _
+                                       .OrderBy(Function(s) s.DistanceToPoint(pickedPt)) _
+                                       .FirstOrDefault()
 
         ' Проверка дали избраният обект е намерен сред извлечените
         ' геометрични сегменти от слоевете EL_*.
@@ -1620,7 +1620,7 @@ Public Class КръговеКоманди
     ''' За непосредствените връзки между сегменти се проверяват
     ''' крайните им точки и принадлежността им към един и същ слой.
     ''' </remarks>
-    Private Sub TraverseTree(startSeg As СегментТрасе,
+    Public Sub TraverseTree(startSeg As СегментТрасе,
                          allSegments As List(Of СегментТрасе),
                          allDonuts As List(Of ВъзелРазклонение),
                          ByRef кръг As Токов_кръг)

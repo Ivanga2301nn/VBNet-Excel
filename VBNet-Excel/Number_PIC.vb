@@ -1,11 +1,12 @@
-﻿Imports Autodesk.AutoCAD.ApplicationServices
+﻿Imports System
+Imports System.Collections.Generic
+Imports System.Linq
+Imports Autodesk.AutoCAD.ApplicationServices
+Imports Autodesk.AutoCAD.Colors
 Imports Autodesk.AutoCAD.DatabaseServices
 Imports Autodesk.AutoCAD.EditorInput
 Imports Autodesk.AutoCAD.Geometry
 Imports Autodesk.AutoCAD.Runtime
-Imports System
-Imports System.Collections.Generic
-Imports System.Linq
 
 Public Class FireLoopCommands
     ' Толеранси за разпознаване на контура (сегменти / прекъсвания по трасето)
@@ -347,40 +348,124 @@ Public Class FireLoopCommands
     End Function
 
     ''' <summary>
-    ''' Рисува червен маркер-донат с фиксирани размери:
-    ''' вътрешен диаметър 0.5 (радиус 0.25) и външен 50 (радиус 25.0).
+    ''' Създава и визуализира червен маркер за прекъсване на трасе
+    ''' чрез затворена полилиния с формата на пръстен (донат).
+    ''' 
+    ''' Геометрията на маркера е с фиксирани размери:
+    ''' - Вътрешен диаметър: 0.5 чертожни единици (радиус 0.25).
+    ''' - Външен диаметър: 50 чертожни единици (радиус 25.0).
+    ''' - Ширина на пръстена: 24.75 чертожни единици.
+    ''' 
+    ''' Маркерът се създава в текущото пространство на чертежа,
+    ''' като се използва зададеният слой, ако той съществува.
+    ''' При липса на валидно име на слой се използва текущият
+    ''' слой на чертежа.
+    ''' 
+    ''' Цветът на полилинията е зададен като ByLayer, така че
+    ''' визуалният цвят на маркера се определя от настройките
+    ''' на избрания слой.
     ''' </summary>
-
+    ''' <param name="db">
+    ''' Базата данни на чертежа, в която ще бъде създаден маркерът.
+    ''' </param>
+    ''' <param name="pt">
+    ''' Централната точка на маркера в координатната система
+    ''' на чертежа.
+    ''' </param>
+    ''' <param name="targetLayerName">
+    ''' Име на слоя, върху който да бъде създаден маркерът.
+    ''' Ако името е празно, съдържа само интервали или слоят
+    ''' не съществува, се използва текущият слой на чертежа.
+    ''' </param>
+    ''' <remarks>
+    ''' Маркерът се представя чрез затворена полилиния с два върха,
+    ''' разположени симетрично спрямо централната точка.
+    ''' Дъгите се формират чрез bulge стойност 1.0 за двата сегмента.
+    ''' 
+    ''' Ширината на полилинията е постоянна и е равна на разликата
+    ''' между външния и вътрешния радиус. Върховете са разположени
+    ''' на средния радиус, така че получената геометрия образува
+    ''' пръстен с предварително зададените вътрешен и външен размер.
+    ''' 
+    ''' Създаването на обекта се извършва в рамките на AutoCAD
+    ''' транзакция, която се потвърждава след приключване на операцията.
+    ''' </remarks>
     Private Sub ПИЦ_ПокажиМаркерПрекъсване(db As Database, pt As Point3d, targetLayerName As String)
 
-        Const innerRadius As Double = 0.25 ' вътрешен диаметър 0.5
-        Const outerRadius As Double = 25.0 ' външен диаметър 50
+        ' Фиксирани геометрични размери на маркера.
+        Const innerRadius As Double = 0.25 ' Вътрешен радиус (диаметър 0.5).
+        Const outerRadius As Double = 25.0 ' Външен радиус (диаметър 50).
+
+        ' Ширина на пръстена, определена като разлика между двата радиуса.
         Const ringWidth As Double = outerRadius - innerRadius
+
+        ' Среден радиус на пръстена.
+        ' Използва се за позициониране на двата върха на полилинията,
+        ' така че постоянната ѝ ширина да формира зададените размери.
         Const midRadius As Double = innerRadius + (ringWidth * 0.5)
+
+        ' Стартиране на транзакция за достъп и създаване на обекти
+        ' в базата данни на чертежа.
         Using tr As Transaction = db.TransactionManager.StartTransaction()
+
+            ' Отваряне на текущото пространство на чертежа за запис,
+            ' в което ще бъде добавен новият маркер.
             Dim space As BlockTableRecord = TryCast(tr.GetObject(db.CurrentSpaceId, OpenMode.ForWrite), BlockTableRecord)
+
             If space IsNot Nothing Then
+
+                ' Отваряне на таблицата със слоевете само за четене.
                 Dim lt As LayerTable = DirectCast(tr.GetObject(db.LayerTableId, OpenMode.ForRead), LayerTable)
+
+                ' По подразбиране се използва текущият слой на чертежа.
                 Dim targetLayerId As ObjectId = db.Clayer
 
+                ' Проверка дали е зададено валидно име на съществуващ слой.
+                ' При успешно съвпадение се използва идентификаторът на този слой.
                 If Not String.IsNullOrWhiteSpace(targetLayerName) AndAlso lt.Has(targetLayerName) Then
                     targetLayerId = lt(targetLayerName)
                 End If
 
+                ' Създаване на полилинията, която ще представлява маркера.
                 Dim donut As New Polyline()
-                donut.AddVertexAt(0, New Point2d(pt.X - midRadius, pt.Y), 1.0, ringWidth, ringWidth)
-                donut.AddVertexAt(1, New Point2d(pt.X + midRadius, pt.Y), 1.0, ringWidth, ringWidth)
-                donut.Closed = True
-                donut.ConstantWidth = ringWidth
-                donut.LayerId = targetLayerId
-                donut.ColorIndex = 1 ' Червен (или ColorMethod.ByLayer, ако искаш да вземе цвета на слоя)
 
+                ' Първи връх – лявата крайна точка на диаметъра.
+                ' Bulge = 1.0 задава полукръгла дъга между двата върха.
+                ' Началната и крайната ширина на сегмента са равни на ringWidth.
+                donut.AddVertexAt(0, New Point2d(pt.X - midRadius, pt.Y), 1.0, ringWidth, ringWidth)
+
+                ' Втори връх – дясната крайна точка на диаметъра.
+                ' Bulge = 1.0 задава втората полукръгла дъга,
+                ' с която се затваря кръглата форма на маркера.
+                donut.AddVertexAt(1, New Point2d(pt.X + midRadius, pt.Y), 1.0, ringWidth, ringWidth)
+
+                ' Затваряне на полилинията, за да се образува непрекъснат контур.
+                donut.Closed = True
+
+                ' Задаване на постоянна ширина на полилинията.
+                donut.ConstantWidth = ringWidth
+
+                ' Присвояване на избрания слой.
+                donut.LayerId = targetLayerId
+
+                ' Цветът се задава ByLayer – наследява цвета на слоя.
+                donut.Color = Color.FromColorIndex(ColorMethod.ByLayer, 256)
+
+                ' Добавяне на полилинията в текущото пространство на чертежа.
                 space.AppendEntity(donut)
+
+                ' Регистриране на новосъздадения обект в транзакцията,
+                ' така че AutoCAD да управлява неговото състояние.
                 tr.AddNewlyCreatedDBObject(donut, True)
+
             End If
+
+            ' Потвърждаване на транзакцията.
             tr.Commit()
+
         End Using
     End Sub
+
 
 
     Private Function ПИЦ_НамериУспореднаЛинияПоОтстояние(startSeg As СегментТрасе,

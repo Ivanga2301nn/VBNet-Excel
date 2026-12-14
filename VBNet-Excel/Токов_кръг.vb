@@ -1379,8 +1379,6 @@ Public Class КръговеКоманди
         Return Nothing
     End Function
 
-
-
     ''' <summary>
     ''' Извлича числова стойност от динамично свойство на блокова референция.
     ''' 
@@ -1452,7 +1450,6 @@ Public Class КръговеКоманди
         Return Nothing
     End Function
 
-
     ''' <summary>
     ''' Извлича текстова стойност от динамично свойство на блокова референция.
     ''' 
@@ -1504,7 +1501,6 @@ Public Class КръговеКоманди
         ' или неговата стойност е Nothing, връща Nothing.
         Return Nothing
     End Function
-
 
     ''' <summary>
     ''' Определя дали дадена блокова референция отговаря на критериите
@@ -1558,8 +1554,6 @@ Public Class КръговеКоманди
         ' сравнение без значение от главните и малките букви.
         Return KnownBlockNames.Any(Function(n) effName.IndexOf(n, StringComparison.OrdinalIgnoreCase) >= 0)
     End Function
-
-
 
     ''' <summary>
     ''' Обхожда свързаните сегменти от трасето, започвайки от зададен начален сегмент,
@@ -1729,8 +1723,6 @@ Public Class КръговеКоманди
             Next
         End While
     End Sub
-
-
 
     ''' <summary>
     ''' Проверява дали два сегмента от трасето имат достатъчно близки крайни точки,

@@ -877,19 +877,23 @@ Public Class Tablo
 
                         ' Взима колекцията с динамични свойства на блока (ако е динамичен).
                         Dim props As DynamicBlockReferencePropertyCollection = acBlkRef.DynamicBlockReferencePropertyCollection
-                        ' Цикъл през всеки атрибутен обект в колекцията с атрибути.
                         For Each objID As ObjectId In attCol
-                            ' Взима обект (DBObject) за текущия идентификатор.
-                            Dim dbObj As DBObject = acTrans.GetObject(objID, OpenMode.ForWrite)
-                            ' Преобразува обекта в AttributeReference за работа с атрибутите.
-                            Dim acAttRef As AttributeReference = dbObj
-                            ' Проверява дали тагът на атрибута е "ТАБЛО".
-                            If acAttRef.Tag = "ТАБЛО" Then
-                                ' Ако е, променя текста на атрибута, като го задава на strTablo.
+                            Dim attRead As AttributeReference = TryCast(acTrans.GetObject(objID, OpenMode.ForRead), AttributeReference)
+                            If attRead Is Nothing Then Continue For
+
+                            Dim attLayer As LayerTableRecord = CType(acTrans.GetObject(attRead.LayerId, OpenMode.ForRead), LayerTableRecord)
+                            If attLayer.IsLocked Then
+                                MsgBox("Пропуснах атрибут '" & attRead.Tag & "' (за '" & strTablo & "'), " &
+                                       "защото някой гений го е сложил в слой '" & attLayer.Name & "', а ти си го заключил. " &
+                                       "Познай кой е виновен.",
+                                       MsgBoxStyle.Exclamation, "Саботьор в чертежа")
+                                Continue For
+                            End If
+
+                            If attRead.Tag = "ТАБЛО" Then
+                                Dim acAttRef As AttributeReference = CType(acTrans.GetObject(objID, OpenMode.ForWrite), AttributeReference)
                                 acAttRef.TextString = strTablo
-                                ' Добавя текущия обект (ObjectId) като разширени данни към ResultBuffer.
                                 rb.Add(New TypedValue(DxfCode.ExtendedDataAsciiString, acSSObj.ObjectId.ToString))
-                                ' Излиза от цикъла, тъй като атрибутът "ТАБЛО" вече е намерен и актуализиран.
                                 Exit For
                             End If
                         Next

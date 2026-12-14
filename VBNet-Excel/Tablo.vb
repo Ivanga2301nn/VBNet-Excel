@@ -2474,21 +2474,26 @@ Public Class Tablo
                     comboBoxCell1.ToolTipText = "Тип на апарата"
                     comboBoxCell1.Items.AddRange(New String() {"iSW", "INS", "IN"})
 
-                    Dim tokOptions As String()
+                    Dim tokOptions As String() = {"20", "32", "40", "63", "100", "125"}
+
                     If ТаблоТрифази Then
-                        Select Case DataGridView.Rows(1).Cells("Разединител").Value
-                            Case < 75
-                                tokOptions = {"20", "32", "40", "63", "100", "125"}
-                                comboBoxCell1.Value = "iSW"
-                            Case < 1100
-                                tokOptions = {"40", "63", "80", "100", "125", "160", "200", "250", "320", "400", "500", "630", "1000", "1250", "1600"}
-                                comboBoxCell1.Value = "INS"
-                            Case > 1100
-                                tokOptions = {"1000", "1600", "2500"}
-                                comboBoxCell1.Value = "IN"
-                        End Select
+                        Dim razedinitelVal As Double
+                        If Double.TryParse(Convert.ToString(DataGridView.Rows(1).Cells("Разединител").Value), razedinitelVal) Then
+                            Select Case razedinitelVal
+                                Case < 75
+                                    tokOptions = {"20", "32", "40", "63", "100", "125"}
+                                    comboBoxCell1.Value = "iSW"
+                                Case <= 1100
+                                    tokOptions = {"40", "63", "80", "100", "125", "160", "200", "250", "320", "400", "500", "630", "1000", "1250", "1600"}
+                                    comboBoxCell1.Value = "INS"
+                                Case Else
+                                    tokOptions = {"1000", "1600", "2500"}
+                                    comboBoxCell1.Value = "IN"
+                            End Select
+                        Else
+                            comboBoxCell1.Value = "iSW"
+                        End If
                     Else
-                        tokOptions = {"20", "32", "40", "63", "100", "125"}
                         comboBoxCell1.Value = "iSW"
                     End If
 

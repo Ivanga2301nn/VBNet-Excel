@@ -446,24 +446,27 @@ Public Class Form_Skari_Kanali_New
         TableLayoutPanel.ColumnStyles.Clear()
 
         ' Дефиниции за Скари и Канали
-        Dim widths() As Integer      ' ⬅️ ХОРИЗОНТАЛНО (колони)
-        Dim heights() As Integer     ' ⬅️ ВЕРТИКАЛНО (редове)
-        Dim rows As Integer
-        Dim cols As Integer
+        Dim widths() As Integer = Nothing  ' ⬅️ ХОРИЗОНТАЛНО (колони)
+        Dim heights() As Integer = Nothing ' ⬅️ ВЕРТИКАЛНО (редове)
 
-        If tip = "Скара" Then
+        If String.Equals(tip, "Скара", StringComparison.OrdinalIgnoreCase) Then
             ' Кабелни скари: 8 ширини × 4 височини
             widths = {50, 100, 150, 200, 300, 400, 500, 600}
             heights = {35, 60, 85, 110}
-            rows = widths.Length + 1   ' 8 + 1 header = 9
-            cols = heights.Length + 1  ' 4 + 1 header = 5
-        ElseIf tip = "Канал" Then
-            ' Кабелни канали: 9 ширини × 9 височини
+        ElseIf String.Equals(tip, "Канал", StringComparison.OrdinalIgnoreCase) Then
+            ' Кабелни канали: 7 ширини × 7 височини
             widths = {25, 40, 60, 80, 100, 120, 140}
             heights = {20, 25, 40, 60, 80, 100, 140}
-            rows = widths.Length + 1   ' 9 + 1 header = 10
-            cols = heights.Length + 1  ' 9 + 1 header = 10
+        Else
+            Return
         End If
+
+        If widths Is Nothing OrElse heights Is Nothing OrElse widths.Length = 0 OrElse heights.Length = 0 Then
+            Return
+        End If
+
+        Dim rows As Integer = widths.Length + 1
+        Dim cols As Integer = heights.Length + 1
 
         ' Настройваме TableLayoutPanel
         TableLayoutPanel.RowCount = rows
@@ -471,14 +474,16 @@ Public Class Form_Skari_Kanali_New
 
         ' Добавяме стилове за редовете
         TableLayoutPanel.RowStyles.Add(New RowStyle(SizeType.Absolute, 40)) ' Header ред
+        Dim rowPercent As Single = CSng(100.0 / widths.Length)
         For i As Integer = 0 To widths.Length - 1
-            TableLayoutPanel.RowStyles.Add(New RowStyle(SizeType.Percent, 100.0 / widths.Length))
+            TableLayoutPanel.RowStyles.Add(New RowStyle(SizeType.Percent, rowPercent))
         Next
 
         ' Добавяме стилове за колоните
         TableLayoutPanel.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 60)) ' Header колона
+        Dim colPercent As Single = CSng(100.0 / heights.Length)
         For i As Integer = 0 To heights.Length - 1
-            TableLayoutPanel.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0 / heights.Length))
+            TableLayoutPanel.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, colPercent))
         Next
 
         ' === Ред 0: Височини (Headers) ===

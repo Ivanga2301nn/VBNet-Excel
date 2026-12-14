@@ -156,19 +156,24 @@ Public Class FireLoopCommands
             Return
         End If
 
-        Dim pko As New PromptKeywordOptions(vbLf & "Избери мащаб [1:50/1:100]: ", "1:50 1:100")
-        pko.AllowNone = False
+        Dim pko As New PromptKeywordOptions(vbLf & "Избери мащаб [50/100] (1:50 / 1:100): ")
+        pko.Keywords.Add("50")
+        pko.Keywords.Add("100")
+        pko.Keywords.Default = "50"
+        pko.AllowNone = True
+
         Dim pkr As PromptResult = ed.GetKeywords(pko)
 
         If pkr.Status = PromptStatus.OK Then
-            If String.Equals(pkr.StringResult, "1:100", StringComparison.OrdinalIgnoreCase) Then
+            If String.Equals(pkr.StringResult, "100", StringComparison.OrdinalIgnoreCase) Then
                 LoopTolerance = LoopToleranceScale100
                 BlockTolerance = BlockToleranceScale100
+                ed.WriteMessage(vbLf & $"Избран мащаб 1:100. Толеранси: контур={LoopTolerance}, блок={BlockTolerance}.")
             Else
                 LoopTolerance = LoopToleranceScale50
                 BlockTolerance = BlockToleranceScale50
+                ed.WriteMessage(vbLf & $"Избран мащаб 1:50. Толеранси: контур={LoopTolerance}, блок={BlockTolerance}.")
             End If
-            ed.WriteMessage(vbLf & $"Избран мащаб {pkr.StringResult}. Толеранси: контур={LoopTolerance}, блок={BlockTolerance}.")
         End If
     End Sub
     Private Function ПИЦ_ИзмериОтстояниеДоКрива(crv As Curve,
@@ -200,8 +205,8 @@ Public Class FireLoopCommands
     ''' рисува маркер (донат) при липса на следващ сегмент и маркира обходените сегменти.
     ''' </summary>
     Private Function ПИЦ_РазпознайГеометрияНаКонтур(doc As Document,
-                                                  db As Database,
-                                                  ed As Editor) As List(Of СегментТрасе)
+                                                    db As Database,
+                                                    ed As Editor) As List(Of СегментТрасе)
         Dim loopSegments As New List(Of СегментТрасе)()
         If startSeg Is Nothing Then Return loopSegments
 
@@ -244,9 +249,15 @@ Public Class FireLoopCommands
             Dim nextSeg As СегментТрасе = Nothing
             Dim bestDist As Double = Double.MaxValue
 
+            Dim currentLayer As String = If(endSeg IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(endSeg.LayerName),
+                                 endSeg.LayerName,
+                                 startSeg.LayerName)
+
             For Each cand In allSegments
                 If cand Is Nothing OrElse cand.IsVisited Then Continue For
-                If Not String.Equals(cand.LayerName, startSeg.LayerName, StringComparison.OrdinalIgnoreCase) Then Continue For
+
+                ' Задължително условие: следващият сегмент трябва да е в същия слой
+                If Not String.Equals(cand.LayerName, currentLayer, StringComparison.OrdinalIgnoreCase) Then Continue For
 
                 Dim pStart2d As New Point2d(cand.StartPoint.X, cand.StartPoint.Y)
                 Dim pEnd2d As New Point2d(cand.EndPoint.X, cand.EndPoint.Y)
@@ -263,7 +274,7 @@ Public Class FireLoopCommands
                                      (pOrigin2d.GetDistanceTo(loopEndPt2d) <= LoopTolerance)
 
                 If Not nearStart AndAlso контур.Сегменти.Count > 1 Then
-                    ПИЦ_ПокажиМаркерПрекъсване(db, gapOriginPt)
+                    ПИЦ_ПокажиМаркерПрекъсване(db, gapOriginPt, startSeg.LayerName)
                 End If
                 Exit While
             End If
@@ -339,21 +350,30 @@ Public Class FireLoopCommands
     ''' Рисува червен маркер-донат с фиксирани размери:
     ''' вътрешен диаметър 0.5 (радиус 0.25) и външен 50 (радиус 25.0).
     ''' </summary>
-    Private Sub ПИЦ_ПокажиМаркерПрекъсване(db As Database, pt As Point3d)
+
+    Private Sub ПИЦ_ПокажиМаркерПрекъсване(db As Database, pt As Point3d, targetLayerName As String)
+
         Const innerRadius As Double = 0.25 ' вътрешен диаметър 0.5
         Const outerRadius As Double = 25.0 ' външен диаметър 50
         Const ringWidth As Double = outerRadius - innerRadius
         Const midRadius As Double = innerRadius + (ringWidth * 0.5)
-
         Using tr As Transaction = db.TransactionManager.StartTransaction()
             Dim space As BlockTableRecord = TryCast(tr.GetObject(db.CurrentSpaceId, OpenMode.ForWrite), BlockTableRecord)
             If space IsNot Nothing Then
+                Dim lt As LayerTable = DirectCast(tr.GetObject(db.LayerTableId, OpenMode.ForRead), LayerTable)
+                Dim targetLayerId As ObjectId = db.Clayer
+
+                If Not String.IsNullOrWhiteSpace(targetLayerName) AndAlso lt.Has(targetLayerName) Then
+                    targetLayerId = lt(targetLayerName)
+                End If
+
                 Dim donut As New Polyline()
                 donut.AddVertexAt(0, New Point2d(pt.X - midRadius, pt.Y), 1.0, ringWidth, ringWidth)
                 donut.AddVertexAt(1, New Point2d(pt.X + midRadius, pt.Y), 1.0, ringWidth, ringWidth)
                 donut.Closed = True
                 donut.ConstantWidth = ringWidth
-                donut.ColorIndex = 1 ' Червен
+                donut.LayerId = targetLayerId
+                donut.ColorIndex = 1 ' Червен (или ColorMethod.ByLayer, ако искаш да вземе цвета на слоя)
 
                 space.AppendEntity(donut)
                 tr.AddNewlyCreatedDBObject(donut, True)
@@ -361,6 +381,8 @@ Public Class FireLoopCommands
             tr.Commit()
         End Using
     End Sub
+
+
     Private Function ПИЦ_НамериУспореднаЛинияПоОтстояние(startSeg As СегментТрасе,
                                                           candidateCurves As List(Of Curve),
                                                           distances As Double()) As Double?

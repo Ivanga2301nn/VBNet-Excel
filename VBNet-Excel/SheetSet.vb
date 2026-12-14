@@ -522,10 +522,11 @@ Public Class SheetSet
             sheet.SetDesc(description)
             sheet.SetTitle(title)
             sheet.SetNumber(number)
-            ImportASheet = sheet
+            Return sheet
         Catch ex As Exception
             ' Показване на съобщение за грешка, ако такава възникне
             MsgBox("Възникна грешка: " & ex.Message & vbCrLf & vbCrLf & ex.StackTrace.ToString)
+            Return Nothing
         End Try
     End Function
     ' Настройва/създава персонализиран атрибут на лист или набор от листове

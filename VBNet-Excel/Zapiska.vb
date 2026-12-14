@@ -258,7 +258,9 @@ Public Class Zapiska
             End If
 
             ' Проверка дали вече съществува запис със същия тип и тръба в Kabeli
-            Dim index As Integer = arrКабели.FindIndex(Function(k) k.Тип = Kabel(i, 0) AndAlso k.Тръба = Kabel(i, 1))
+            Dim targetTip = Kabel(i, 0)
+            Dim targetTruba = Kabel(i, 1)
+            Dim index As Integer = arrКабели.FindIndex(Function(k) k.Тип = targetTip AndAlso k.Тръба = targetTruba)
 
             If index = -1 Then
                 ' Ако не съществува, създаваме нов запис
@@ -2899,8 +2901,9 @@ SAP
             If InStr(Kabel(i, 0), "FTP") > 0 Then Continue For
             If InStr(Kabel(i, 0), "коакс") > 0 Then Continue For
             If InStr(Kabel(i, 0), "Оптичен") > 0 Then Continue For
-            ' Проверка дали вече съществува запис със същия тип и тръба в Kabeli
-            Dim index As Integer = arrКабели.FindIndex(Function(k) k.Тип = Kabel(i, 0) AndAlso k.Тръба = Kabel(i, 1))
+            Dim targetTip = Kabel(i, 0)
+            Dim targetTruba = Kabel(i, 1)
+            Dim index As Integer = arrКабели.FindIndex(Function(k) k.Тип = targetTip AndAlso k.Тръба = targetTruba)
             If index = -1 Then
                 ' Ако не съществува, създаваме нов запис
                 Dim кабел As New srtCable

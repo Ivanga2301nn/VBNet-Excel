@@ -12,7 +12,7 @@ Public Class TreeViewManager
     Public Event NodeLeftClick(ByVal selectedObject As clsTokow)
 
     ''' <summary>
-    ''' Задейства се при успешно пускане на елемент чрез Drag&Drop.
+    ''' Задейства се при успешно пускане на елемент чрез Drag and Drop.
     ''' </summary>
     Public Event RequestMoveObject(ByVal source As clsTokow, ByVal target As clsTokow)
 

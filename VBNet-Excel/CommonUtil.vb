@@ -928,10 +928,8 @@ Public Class CommonUtil
         Return laye
     End Function
     Private Function new_line_Layer(ByVal Layer As String) As String
-        If Layer = Nothing Then
-            Layer = ""
-            Exit Function
-        End If
+        If Layer = Nothing Then Return ""
+
         Dim laye As String = Layer
         ' Стандартните сечения, подредени по големина
         Dim StandardPhaseSizes As String() = {

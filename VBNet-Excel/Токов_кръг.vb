@@ -151,7 +151,6 @@ Public Class СегментТрасе
     End Function
 End Class
 
-
 ''' <summary>
 ''' Представя възел на разклонение (Donut) в геометричната структура
 ''' на токов кръг.
@@ -188,7 +187,6 @@ Public Class ВъзелРазклонение
     ''' </summary>
     Public Property IsVisited As Boolean = False
 End Class
-
 
 ''' <summary>
 ''' Представя разпознат блок от AutoCAD чертежа,

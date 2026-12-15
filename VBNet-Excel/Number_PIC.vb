@@ -14,34 +14,33 @@ Public Class FireLoopCommands
     Public Const LoopToleranceScale100 As Double = 12.0
 
     ' Толеранси за блоковете (Датчик_ПАБ)
-    Public Const BlockToleranceScale50 As Double = 39.25
-    Public Const BlockToleranceScale100 As Double = 78.5
+    Public Const BlockToleranceScale50 As Double = 42.0
+    Public Const BlockToleranceScale100 As Double = 83.0
 
     Public Property LoopTolerance As Double = LoopToleranceScale50
     Public Property BlockTolerance As Double = BlockToleranceScale50
-
     Public Property startSeg As СегментТрасе = Nothing
     Public Property endSeg As СегментТрасе = Nothing
-
-    Public Structure ЛинияКонтурДанни
-        Public Property Id As ObjectId
-        Public Property StartPoint As Point3d
-        Public Property EndPoint As Point3d
-    End Structure
 
     Public Structure БлокДатчикДанни
         Public Property SequenceNumber As Integer
         Public Property Id As ObjectId
+        Public Property Visibility As String
         Public Property Position As Point3d
         Public Property AssignedAd As String
         Public Property AssignedNom As String
         Public Property AssignedZn As String
+        Public Property IsOnLoop As Boolean
     End Structure
 
-    <CommandMethod("NUMBER_FIRE_LOOP")>
-    Public Sub NUMBER_FIRE_LOOP()
+    <CommandMethod("FIRE_LOOP")>
+    Public Sub FIRE_LOOP()
+        Dim нещо = NUMBER_FIRE_LOOP()
+    End Sub
+
+    Public Function NUMBER_FIRE_LOOP() As List(Of СегментТрасе)
         Dim doc As Document = Application.DocumentManager.MdiActiveDocument
-        If doc Is Nothing Then Return
+        If doc Is Nothing Then Return Nothing
         Dim db As Database = doc.Database
         Dim ed As Editor = doc.Editor
 
@@ -54,7 +53,7 @@ Public Class FireLoopCommands
         If ss IsNot Nothing AndAlso ss.Count > 0 Then
             selectedLineId = ss.Item(0).ObjectId
         Else
-            Return
+            Return Nothing
         End If
 
         startSeg = Nothing
@@ -64,7 +63,7 @@ Public Class FireLoopCommands
             Dim ent As Entity = TryCast(tr.GetObject(selectedLineId, OpenMode.ForRead), Entity)
             If ent Is Nothing Then
                 tr.Abort()
-                Return
+                Return Nothing
             End If
 
             Dim coreCommands As New КръговеКоманди()
@@ -82,7 +81,7 @@ Public Class FireLoopCommands
 
         If startSeg Is Nothing Then
             ed.WriteMessage(vbLf & "Избраният обект не е в слой EL_*.")
-            Return
+            Return Nothing
         End If
 
         ПИЦ_РазпознайТолеранси(doc, db, ed)
@@ -100,7 +99,8 @@ Public Class FireLoopCommands
                 ed.SetImpliedSelection(idsToSelect)
             End If
         End If
-    End Sub
+        Return recognizedSegments
+    End Function
     Public Sub ПИЦ_РазпознайТолеранси(doc As Document, db As Database, ed As Editor)
         LoopTolerance = LoopToleranceScale50
         BlockTolerance = BlockToleranceScale50
@@ -302,65 +302,6 @@ Public Class FireLoopCommands
         loopSegments.AddRange(контур.Сегменти)
         Return loopSegments
     End Function
-
-    Private Sub ПИЦ_ДобавиНовиСегменти(sourceSegments As IEnumerable(Of СегментТрасе),
-                                     targetLoop As List(Of СегментТрасе),
-                                     visitedKeys As HashSet(Of String))
-        For Each seg In sourceSegments
-            If seg IsNot Nothing AndAlso Not visitedKeys.Contains(seg.Key) Then
-                visitedKeys.Add(seg.Key)
-                targetLoop.Add(seg)
-            End If
-        Next
-    End Sub
-
-    Private Function ПИЦ_НамериСледващСегментПриПрекъсване(currentSeg As СегментТрасе,
-                                                         allSegments As List(Of СегментТрасе),
-                                                         visitedKeys As HashSet(Of String),
-                                                         tolerance As Double) As СегментТрасе
-        If currentSeg Is Nothing Then Return Nothing
-
-        Dim endPt2d As New Point2d(currentSeg.EndPoint.X, currentSeg.EndPoint.Y)
-        Dim startPt2d As New Point2d(currentSeg.StartPoint.X, currentSeg.StartPoint.Y)
-
-        Dim bestCandidate As СегментТрасе = Nothing
-        Dim bestDist As Double = Double.MaxValue
-
-        For Each candidate In allSegments
-            If candidate Is Nothing OrElse visitedKeys.Contains(candidate.Key) Then Continue For
-
-            Dim candStart2d As New Point2d(candidate.StartPoint.X, candidate.StartPoint.Y)
-            Dim candEnd2d As New Point2d(candidate.EndPoint.X, candidate.EndPoint.Y)
-
-            Dim d1 As Double = endPt2d.GetDistanceTo(candStart2d)
-            Dim d2 As Double = endPt2d.GetDistanceTo(candEnd2d)
-            Dim d3 As Double = startPt2d.GetDistanceTo(candStart2d)
-            Dim d4 As Double = startPt2d.GetDistanceTo(candEnd2d)
-
-            Dim minDist As Double = Math.Min(Math.Min(d1, d2), Math.Min(d3, d4))
-            If minDist <= tolerance AndAlso minDist < bestDist Then
-                bestDist = minDist
-                bestCandidate = candidate
-            End If
-        Next
-
-        Return bestCandidate
-    End Function
-
-    Private Function ПИЦ_РазстояниеМеждуСегменти(segA As СегментТрасе, segB As СегментТрасе) As Double
-        If segA Is Nothing OrElse segB Is Nothing Then Return Double.MaxValue
-
-        Dim aStart As New Point2d(segA.StartPoint.X, segA.StartPoint.Y)
-        Dim aEnd As New Point2d(segA.EndPoint.X, segA.EndPoint.Y)
-        Dim bStart As New Point2d(segB.StartPoint.X, segB.StartPoint.Y)
-        Dim bEnd As New Point2d(segB.EndPoint.X, segB.EndPoint.Y)
-
-        Return Math.Min(
-            Math.Min(aStart.GetDistanceTo(bStart), aStart.GetDistanceTo(bEnd)),
-            Math.Min(aEnd.GetDistanceTo(bStart), aEnd.GetDistanceTo(bEnd))
-        )
-    End Function
-
     ''' <summary>
     ''' Създава и визуализира червен маркер за прекъсване на трасе
     ''' чрез затворена полилиния с формата на пръстен (донат).
@@ -533,7 +474,6 @@ Public Class FireLoopCommands
         If v.Length > 0.000001 Then Return v.GetNormal()
         Return New Vector2d(0, 0)
     End Function
-
     ''' <summary>
     ''' Определя нормализираната посока на крива в равнината XY
     ''' чрез координатите на нейните крайни точки.
@@ -567,4 +507,253 @@ Public Class FireLoopCommands
 
         Return If(dStartToPrev >= dEndToPrev, lastSeg.StartPoint, lastSeg.EndPoint)
     End Function
+    <CommandMethod("NUMBER_FIRE_DEVICES")>
+    Public Sub NUMBER_FIRE_DEVICES()
+        Dim doc As Document = Application.DocumentManager.MdiActiveDocument
+        If doc Is Nothing Then Return
+        Dim db As Database = doc.Database
+        Dim ed As Editor = doc.Editor
+
+        Dim recognizedSegments As List(Of СегментТрасе) = NUMBER_FIRE_LOOP()
+        If recognizedSegments Is Nothing OrElse recognizedSegments.Count = 0 Then
+            ed.WriteMessage(vbLf & "Не са разпознати сегменти по контура.")
+            Return
+        End If
+
+        Dim sensorBlocks As New List(Of БлокДатчикДанни)()
+
+        Using tr As Transaction = db.TransactionManager.StartTransaction()
+            sensorBlocks = ЗаредиБлоковеДатчикПАБ(db, tr)
+            tr.Commit()
+        End Using
+        Dim loopTolerance As Double = BlockTolerance ' съобрази с толеранса от ПИЦ_РазпознайТолеранси
+
+        МаркирайБлоковеПоКонтур(sensorBlocks, recognizedSegments, loopTolerance)
+
+        For i As Integer = 0 To sensorBlocks.Count - 1
+            Dim pt As Point3d = sensorBlocks(i).Position
+            Dim belongsToLoop As Boolean = False
+
+            For Each seg As СегментТрасе In recognizedSegments
+                If seg Is Nothing Then Continue For
+                If seg.DistanceToPoint(pt) <= loopTolerance Then
+                    belongsToLoop = True
+                    Exit For
+                End If
+            Next
+
+            Dim blk As БлокДатчикДанни = sensorBlocks(i)
+            blk.IsOnLoop = belongsToLoop
+            sensorBlocks(i) = blk
+        Next
+
+        Dim onLoopBlockIds As IEnumerable(Of ObjectId) = sensorBlocks _
+            .Where(Function(b) b.IsOnLoop AndAlso Not b.Id.IsNull) _
+            .Select(Function(b) b.Id)
+
+        Dim segmentIds As IEnumerable(Of ObjectId) = If(recognizedSegments IsNot Nothing,
+            recognizedSegments _
+                .Where(Function(s) s IsNot Nothing AndAlso Not s.ObjectId.IsNull) _
+                .Select(Function(s) s.ObjectId),
+            Enumerable.Empty(Of ObjectId)())
+
+        Dim combinedIds As ObjectId() = onLoopBlockIds _
+            .Concat(segmentIds) _
+            .Distinct() _
+            .ToArray()
+
+        If combinedIds.Length > 0 Then
+            ed.SetImpliedSelection(combinedIds)
+        End If
+        НомерирайДатчици(sensorBlocks, recognizedSegments, ed)
+
+        ЗапишиАтрибутиБлокове(sensorBlocks, db, ed)
+
+
+        Dim onLoopCount As Integer = sensorBlocks.Where(Function(b) b.IsOnLoop).Count()
+        ed.WriteMessage(vbLf & $"Блокове Датчик_ПАБ общо: {sensorBlocks.Count}, по контура: {onLoopCount}.")
+
+    End Sub
+    Private Function ЗаредиБлоковеДатчикПАБ(db As Database, tr As Transaction) As List(Of БлокДатчикДанни)
+        Dim result As New List(Of БлокДатчикДанни)()
+
+        Dim bt As BlockTable = TryCast(tr.GetObject(db.BlockTableId, OpenMode.ForRead), BlockTable)
+        If bt Is Nothing Then Return result
+
+        Dim modelSpace As BlockTableRecord = TryCast(tr.GetObject(bt(BlockTableRecord.ModelSpace), OpenMode.ForRead), BlockTableRecord)
+        If modelSpace Is Nothing Then Return result
+
+        For Each objId As ObjectId In modelSpace
+            Dim br As BlockReference = TryCast(tr.GetObject(objId, OpenMode.ForRead), BlockReference)
+            If br Is Nothing Then Continue For
+
+            Dim btr As BlockTableRecord = TryCast(tr.GetObject(br.BlockTableRecord, OpenMode.ForRead), BlockTableRecord)
+            If btr Is Nothing Then Continue For
+
+            Dim blockName As String = If(br.IsDynamicBlock,
+                                         TryCast(tr.GetObject(br.DynamicBlockTableRecord, OpenMode.ForRead), BlockTableRecord)?.Name,
+                                         btr.Name)
+
+            If String.Equals(blockName, "Датчик_ПАБ", StringComparison.OrdinalIgnoreCase) Then
+                Dim visValue As String = String.Empty
+
+                If br.IsDynamicBlock Then
+                    For Each prop As DynamicBlockReferenceProperty In br.DynamicBlockReferencePropertyCollection
+                        If String.Equals(prop.PropertyName, "Visibility", StringComparison.OrdinalIgnoreCase) Then
+                            visValue = If(prop.Value IsNot Nothing, prop.Value.ToString(), String.Empty)
+                            Exit For
+                        End If
+                    Next
+                End If
+
+                result.Add(New БлокДатчикДанни With {
+                    .SequenceNumber = 0,
+                    .Id = br.ObjectId,
+                    .Visibility = visValue,
+                    .Position = br.Position,
+                    .AssignedAd = String.Empty,
+                    .AssignedNom = String.Empty,
+                    .AssignedZn = String.Empty,
+                    .IsOnLoop = False
+                })
+            End If
+        Next
+
+        Return result
+    End Function
+    Private Sub МаркирайБлоковеПоКонтур(blocks As List(Of БлокДатчикДанни),
+                                    segments As List(Of СегментТрасе),
+                                    tolerance As Double)
+        If blocks Is Nothing OrElse blocks.Count = 0 Then Return
+        If segments Is Nothing OrElse segments.Count = 0 Then Return
+
+        For i As Integer = 0 To blocks.Count - 1
+            Dim pt As Point3d = blocks(i).Position
+            Dim onLoop As Boolean = False
+
+            For Each seg As СегментТрасе In segments
+                If seg Is Nothing Then Continue For
+                If seg.DistanceToPoint(pt) <= tolerance Then
+                    onLoop = True
+                    Exit For
+                End If
+            Next
+
+            Dim item As БлокДатчикДанни = blocks(i)
+            item.IsOnLoop = onLoop
+            blocks(i) = item
+        Next
+    End Sub
+    Private Sub НомерирайДатчици(blocks As List(Of БлокДатчикДанни),
+                                  segments As List(Of СегментТрасе),
+                                  ed As Editor)
+        If blocks Is Nothing OrElse blocks.Count = 0 Then Return
+        If segments Is Nothing OrElse segments.Count = 0 Then Return
+
+        Dim pko As New PromptKeywordOptions(vbLf & "Номер на контур [01/02/03/04/05/06/07/08]: ", "01 02 03 04 05 06 07 08")
+        pko.AllowNone = False
+        Dim pkr As PromptResult = ed.GetKeywords(pko)
+        Dim loopNumber As String = If(pkr.Status = PromptStatus.OK, pkr.StringResult, "01")
+
+        Dim visibilityZnMap As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase) From {
+            {"ПАБ - Димооптичен адресируем", loopNumber},
+            {"ПАБ - Термичен адресуем - 7101", loopNumber},
+            {"ПАБ - Термичен адресуем с адаптер-7120", loopNumber},
+            {"ПАБ - Термичен адресуем диференциален", loopNumber},
+            {"ПАБ - Термичен адресуем комбиниран", loopNumber},
+            {"ПАБ - Сирена адресируема", "ЗС"},
+            {"Ръчен пожароизвестител адресируем", "РП"},
+            {"Изпълнително устройство", "ИУ"}
+        }
+
+        Dim Numadress As Integer = 1
+        Dim NumZS As Integer = 1
+        Dim NumRP As Integer = 1
+        Dim NumIU As Integer = 1
+        Dim seqNum As Integer = 0
+
+        For i As Integer = 0 To blocks.Count - 1
+            If Not blocks(i).IsOnLoop Then Continue For
+
+            Dim visName As String = If(blocks(i).Visibility, String.Empty).Trim()
+            'Dim mappedZn As String = Nothing
+            'If Not visibilityZnMap.TryGetValue(visName, mappedZn) Then Continue For
+            Dim znValue As String
+
+            'visibilityZnMap.TryGetValue(visName, mappedZn)
+            Dim mappedZn As String = visibilityZnMap(visName)
+            Dim nomValue As Integer = 0
+
+            Select Case visName
+                Case "ПАБ - Сирена адресируема"
+                    nomValue = NumZS
+                    NumZS += 1
+                    znValue = mappedZn
+                Case "Ръчен пожароизвестител адресируем"
+                    nomValue = NumRP
+                    NumRP += 1
+                    znValue = mappedZn
+                Case "Изпълнително устройство"
+                    nomValue = NumIU
+                    NumIU += 1
+                    znValue = mappedZn
+                Case Else
+                    nomValue = Numadress
+                    znValue = loopNumber
+            End Select
+
+            seqNum += 1
+
+            Dim item As БлокДатчикДанни = blocks(i)
+            item.SequenceNumber = seqNum
+            item.AssignedAd = Numadress.ToString("D3")
+            item.AssignedNom = nomValue.ToString("D3")
+            item.AssignedZn = znValue
+            blocks(i) = item
+
+            Numadress += 1
+        Next
+    End Sub
+    Private Sub ЗапишиАтрибутиБлокове(blocks As List(Of БлокДатчикДанни), db As Database, ed As Editor)
+        If blocks Is Nothing OrElse blocks.Count = 0 Then Return
+        If db Is Nothing Then Return
+        Dim updatedCount As Integer = 0
+
+        Using tr As Transaction = db.TransactionManager.StartTransaction()
+            For i As Integer = 0 To blocks.Count - 1
+                If Not blocks(i).IsOnLoop Then Continue For
+                If blocks(i).Id.IsNull OrElse Not blocks(i).Id.IsValid Then Continue For
+
+                Dim br As BlockReference = TryCast(tr.GetObject(blocks(i).Id, OpenMode.ForRead), BlockReference)
+                If br Is Nothing Then Continue For
+
+                For Each attId As ObjectId In br.AttributeCollection
+                    Dim attRef As AttributeReference = TryCast(tr.GetObject(attId, OpenMode.ForRead), AttributeReference)
+                    If attRef Is Nothing Then Continue For
+
+                    Dim tag As String = If(attRef.Tag, String.Empty).Trim().ToUpperInvariant()
+
+                    Select Case tag
+                        Case "AD"
+                            attRef.UpgradeOpen()
+                            attRef.TextString = blocks(i).AssignedAd
+                        Case "NOM"
+                            attRef.UpgradeOpen()
+                            attRef.TextString = blocks(i).AssignedNom
+                        Case "ZN"
+                            attRef.UpgradeOpen()
+                            attRef.TextString = blocks(i).AssignedZn
+                    End Select
+                Next
+
+                updatedCount += 1
+            Next
+
+            tr.Commit()
+        End Using
+
+        If ed IsNot Nothing Then
+            ed.WriteMessage(vbLf & $"Записани атрибути за {updatedCount} блока по контура.")
+        End If
+    End Sub
 End Class

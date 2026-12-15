@@ -23,6 +23,20 @@ Public Class FireLoopCommands
     Public Property startSeg As СегментТрасе = Nothing
     Public Property endSeg As СегментТрасе = Nothing
 
+    Public Structure ЛинияКонтурДанни
+        Public Property Id As ObjectId
+        Public Property StartPoint As Point3d
+        Public Property EndPoint As Point3d
+    End Structure
+
+    Public Structure БлокДатчикДанни
+        Public Property SequenceNumber As Integer
+        Public Property Id As ObjectId
+        Public Property Position As Point3d
+        Public Property AssignedAd As String
+        Public Property AssignedNom As String
+        Public Property AssignedZn As String
+    End Structure
 
     <CommandMethod("NUMBER_FIRE_LOOP")>
     Public Sub NUMBER_FIRE_LOOP()
@@ -465,9 +479,6 @@ Public Class FireLoopCommands
 
         End Using
     End Sub
-
-
-
     Private Function ПИЦ_НамериУспореднаЛинияПоОтстояние(startSeg As СегментТрасе,
                                                           candidateCurves As List(Of Curve),
                                                           distances As Double()) As Double?
@@ -556,6 +567,4 @@ Public Class FireLoopCommands
 
         Return If(dStartToPrev >= dEndToPrev, lastSeg.StartPoint, lastSeg.EndPoint)
     End Function
-
-
 End Class

@@ -323,13 +323,11 @@ End Class
 ' 2. КОМАНДИ (TEST_TREE С ДЪГИ И СПЛАЙНОВЕ + SET_CIRCLE_ATTR)
 ' ==============================================================================
 Public Class КръговеКоманди
-
     Private Const TOLERANCE_LINE_END As Double = 2.0
     Private Const TOLERANCE_DONUT_EXTRA As Double = 3.0
     Private Const EXTRA_DISTANCE_BUFFER As Double = 4.0
     Private Const DEFAULT_BLOCK_SEARCH_DIST As Double = 20.0
     Private Const OTHER_CIRCLE_MARGIN As Double = 3.0
-
     Private Shared ReadOnly KnownBlockNames As String() = {
         "Табло_Ново", "Табло_Главно", "бойлерно табло", "Качване",
         "Контакт", "Бойлер", "Плафони", "LED_луна", "Луминисцентна лампа",
@@ -339,7 +337,6 @@ Public Class КръговеКоманди
         "LED_ULTRALUX_100", "LED_ULTRALUX_нов", "LED_ULTRALUX",
         "Заземление"
     }
-
     Private Sub ConfigureTraceEntityPrompt(ByRef peo As PromptEntityOptions)
         peo.SetRejectMessage(vbLf & "Моля, избери линия, полилиния, дъга или сплайн.")
         peo.AddAllowedClass(GetType(Line), True)
@@ -371,7 +368,6 @@ Public Class КръговеКоманди
         ed.SetImpliedSelection(idsToSelect.ToArray())
         ed.WriteMessage(vbLf & $"Намерени: {resultCircle.Сегменти.Count} сегмента, {resultCircle.Разклонения.Count} разклонения (Donut). Слой/Кабел: {resultCircle.ТипКабел}")
     End Sub
-
     Public Function ExecuteTraceTree(Optional initialEntityId As ObjectId = Nothing,
                                Optional initialPickedPoint As Point3d? = Nothing) As Токов_кръг
         Dim doc As Document = Application.DocumentManager.MdiActiveDocument
@@ -1276,7 +1272,6 @@ Public Class КръговеКоманди
         Return (Math.Abs(b0 - 1.0) < 0.01 AndAlso Math.Abs(b1 - 1.0) < 0.01)
     End Function
 
-
     ''' <summary>
     ''' Определя ефективното име на блокова референция (BlockReference).
     ''' 
@@ -1315,7 +1310,6 @@ Public Class КръговеКоманди
         ' Ако блокът не е динамичен, връща директно неговото име.
         Return br.Name
     End Function
-
 
     ''' <summary>
     ''' Извлича текстовата стойност на атрибут от блокова референция

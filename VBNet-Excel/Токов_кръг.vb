@@ -62,6 +62,11 @@ Public Class СегментТрасе
     ''' </summary>
     Public Property IsVisited As Boolean = False
     ''' <summary>
+    ''' Дължина на сегмента (в единиците на чертежа).
+    ''' </summary>
+    Public Property Length As Double
+
+    ''' <summary>
     ''' Уникален текстов ключ за идентифициране на сегмента
     ''' в рамките на неговия първоначален AutoCAD обект.
     ''' 
@@ -874,12 +879,10 @@ Public Class КръговеКоманди
                     .SegmentIndex = 0,
                     .StartPoint = ln.StartPoint,
                     .EndPoint = ln.EndPoint,
-                    .LayerName = ln.Layer
+                    .LayerName = ln.Layer,
+                    .Length = ln.Length
                 })
 
-                    ' ----------------------------------------------------------
-                    ' ДЪГА (ARC)
-                    ' ----------------------------------------------------------
 
                 ElseIf TypeOf ent Is Arc Then
 
@@ -991,6 +994,7 @@ Public Class КръговеКоманди
                     Next
                 End If
             End If
+
         Next
     End Sub
     ''' <summary>

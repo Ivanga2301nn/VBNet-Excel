@@ -525,309 +525,613 @@ Public Class FireLoopCommands
 
         Return If(dStartToPrev >= dEndToPrev, lastSeg.StartPoint, lastSeg.EndPoint)
     End Function
+    ''' <summary>
+    ''' Команда за разпознаване на пожароизвестителния контур и номериране на блоковете
+    ''' „Датчик_ПАБ“, разположени по него.
+    ''' Извиква разпознаването на сегментите, зарежда блоковете датчици, определя кои от тях
+    ''' принадлежат към контура, визуално избира съответните обекти, номерира датчиците
+    ''' и записва получените стойности в техните атрибути.
+    ''' </summary>
     <CommandMethod("NUMBER_FIRE_DEVICES")>
     Public Sub NUMBER_FIRE_DEVICES()
+        ' Получава активния документ в AutoCAD.
         Dim doc As Document = Application.DocumentManager.MdiActiveDocument
         If doc Is Nothing Then Return
+        ' Получава базата данни и редактора на активния документ.
         Dim db As Database = doc.Database
         Dim ed As Editor = doc.Editor
-
+        ' Разпознава сегментите, изграждащи пожароизвестителния контур.
         Dim recognizedSegments As List(Of СегментТрасе) = NUMBER_FIRE_LOOP()
+        ' Ако няма разпознати сегменти, извежда съобщение и прекратява командата.
         If recognizedSegments Is Nothing OrElse recognizedSegments.Count = 0 Then
             ed.WriteMessage(vbLf & "Не са разпознати сегменти по контура.")
             Return
         End If
-
+        ' Създава списък за съхраняване на данните за блоковете датчици.
         Dim sensorBlocks As New List(Of БлокДатчикДанни)()
-
+        ' Зарежда блоковете „Датчик_ПАБ“ от Model Space в рамките на транзакция.
         Using tr As Transaction = db.TransactionManager.StartTransaction()
             sensorBlocks = ЗаредиБлоковеДатчикПАБ(db, tr)
             tr.Commit()
         End Using
-        Dim loopTolerance As Double = BlockTolerance ' съобрази с толеранса от ПИЦ_РазпознайТолеранси
-
+        ' Определя толеранса за проверка дали даден датчик принадлежи към контура.
+        ' Използва стойността BlockTolerance, съобразена с толеранса от ПИЦ_РазпознайТолеранси.
+        Dim loopTolerance As Double = BlockTolerance
+        ' Маркира блоковете, които попадат върху разпознатите сегменти,
+        ' и определя последователността им по контура.
         МаркирайБлоковеПоКонтур(sensorBlocks, recognizedSegments, loopTolerance)
-
+        ' Допълнително проверява всеки блок спрямо всички разпознати сегменти.
+        ' Резултатът от проверката определя дали блокът принадлежи към контура.
         For i As Integer = 0 To sensorBlocks.Count - 1
+            ' Получава координатите на текущия блок.
             Dim pt As Point3d = sensorBlocks(i).Position
+            ' По подразбиране приема, че блокът не принадлежи към контура.
             Dim belongsToLoop As Boolean = False
-
+            ' Проверява разстоянието от блока до всеки разпознат сегмент.
             For Each seg As СегментТрасе In recognizedSegments
                 If seg Is Nothing Then Continue For
+                ' Ако разстоянието е в рамките на толеранса,
+                ' блокът се определя като принадлежащ към контура.
                 If seg.DistanceToPoint(pt) <= loopTolerance Then
                     belongsToLoop = True
                     Exit For
                 End If
             Next
-
+            ' Записва резултата от проверката в структурата на текущия блок.
             Dim blk As БлокДатчикДанни = sensorBlocks(i)
             blk.IsOnLoop = belongsToLoop
             sensorBlocks(i) = blk
         Next
-
+        ' Извлича ObjectId на всички блокове, определени като част от контура.
+        ' Пропуска блоковете с невалиден или нулев ObjectId.
         Dim onLoopBlockIds As IEnumerable(Of ObjectId) = sensorBlocks _
-            .Where(Function(b) b.IsOnLoop AndAlso Not b.Id.IsNull) _
-            .Select(Function(b) b.Id)
-
+                              .Where(Function(b) b.IsOnLoop AndAlso Not b.Id.IsNull) _
+                              .Select(Function(b) b.Id)
+        ' Извлича ObjectId на разпознатите сегменти.
+        ' Пропуска Nothing сегментите и тези с нулев ObjectId.
         Dim segmentIds As IEnumerable(Of ObjectId) = If(recognizedSegments IsNot Nothing,
-            recognizedSegments _
-                .Where(Function(s) s IsNot Nothing AndAlso Not s.ObjectId.IsNull) _
-                .Select(Function(s) s.ObjectId),
-            Enumerable.Empty(Of ObjectId)())
-
+                                                     recognizedSegments _
+                                                     .Where(Function(s) s IsNot Nothing AndAlso Not s.ObjectId.IsNull) _
+                                                     .Select(Function(s) s.ObjectId),
+                                                     Enumerable.Empty(Of ObjectId)()
+                                                     )
+        ' Обединява идентификаторите на блоковете и сегментите.
+        ' Distinct премахва евентуалните дублиращи се идентификатори.
         Dim combinedIds As ObjectId() = onLoopBlockIds _
-            .Concat(segmentIds) _
-            .Distinct() _
-            .ToArray()
-
-        If combinedIds.Length > 0 Then
-            ed.SetImpliedSelection(combinedIds)
-        End If
+                                        .Concat(segmentIds) _
+                                        .Distinct() _
+                                        .ToArray()
+        ' Ако има обекти за избор, задава ги като текуща подразбираща се селекция в AutoCAD.
+        If combinedIds.Length > 0 Then ed.SetImpliedSelection(combinedIds)
+        ' Премахва от списъка блоковете извън контура и сортира останалите
+        ' по техния SequenceNumber във възходящ ред.
         ФилтрирайИСортирайБлоковеПоКонтур(sensorBlocks)
+        ' Извършва номерирането на датчиците според техния тип и избрания контур.
         НомерирайДатчици(sensorBlocks, recognizedSegments, ed)
+        ' Записва определените стойности в съответните атрибути на блоковете.
         ЗапишиАтрибутиБлокове(sensorBlocks, db, ed)
-
+        ' Определя броя на блоковете, които са маркирани като принадлежащи към контура.
         Dim onLoopCount As Integer = sensorBlocks.Where(Function(b) b.IsOnLoop).Count()
+        ' Извежда обобщена информация за общия брой заредени блокове
+        ' и броя на блоковете, определени като част от контура.
         ed.WriteMessage(vbLf & $"Блокове Датчик_ПАБ общо: {sensorBlocks.Count}, по контура: {onLoopCount}.")
-
     End Sub
+    ''' <summary>
+    ''' Филтрира списъка с датчици, като премахва всички блокове, които не са определени
+    ''' като част от контура, и сортира останалите по пореден номер във възходящ ред.
+    ''' </summary>
+    ''' <param name="blocks">
+    ''' Списък с данни за блоковете датчици. Филтрирането и сортирането се извършват
+    ''' директно върху подадения списък.
+    ''' </param>
     Private Sub ФилтрирайИСортирайБлоковеПоКонтур(blocks As List(Of БлокДатчикДанни))
+        ' Ако списъкът не е инициализиран, прекратява изпълнението.
         If blocks Is Nothing Then Return
-
-        ' Премахваме всички блокове, които не са в контура
+        ' Премахва всички блокове, които не са част от контура.
+        ' Обхождането е в обратен ред, за да не се нарушават индексите
+        ' на оставащите елементи при премахване.
         For i As Integer = blocks.Count - 1 To 0 Step -1
             If Not blocks(i).IsOnLoop Then
                 blocks.RemoveAt(i)
             End If
         Next
-
-        ' Сортираме останалите блокове по SequenceNumber във възходящ ред
-        blocks.Sort(
-        Function(a As БлокДатчикДанни, b As БлокДатчикДанни) As Integer
-            Return a.SequenceNumber.CompareTo(b.SequenceNumber)
-        End Function)
+        ' Сортира останалите блокове по SequenceNumber във възходящ ред.
+        ' Сравнението се извършва чрез CompareTo на поредните номера.
+        blocks.Sort(Function(a As БлокДатчикДанни, b As БлокДатчикДанни) As Integer
+                        Return a.SequenceNumber.CompareTo(b.SequenceNumber)
+                    End Function)
     End Sub
+    ''' <summary>
+    ''' Зарежда данните за всички блокове „Датчик_ПАБ“, разположени в Model Space на чертежа.
+    ''' Разпознава както статични, така и динамични блокови препратки и извлича стойността
+    ''' на динамичното свойство „Visibility“, когато такова е налично.
+    ''' </summary>
+    ''' <param name="db">Базата данни на чертежа, от който се зареждат блоковете.</param>
+    ''' <param name="tr">Активната транзакция, използвана за достъп до обектите в чертежа.</param>
+    ''' <returns>
+    ''' Списък от структури <see cref="БлокДатчикДанни"/>, съдържащи данните за намерените
+    ''' блокове „Датчик_ПАБ“. Ако BlockTable или Model Space не могат да бъдат достъпени,
+    ''' се връща празен списък.
+    ''' </returns>
     Private Function ЗаредиБлоковеДатчикПАБ(db As Database, tr As Transaction) As List(Of БлокДатчикДанни)
+        ' Създава празен списък, в който ще бъдат събрани данните за намерените датчици.
         Dim result As New List(Of БлокДатчикДанни)()
-
+        ' Отваря BlockTable за четене.
         Dim bt As BlockTable = TryCast(tr.GetObject(db.BlockTableId, OpenMode.ForRead), BlockTable)
         If bt Is Nothing Then Return result
-
+        ' Отваря записа на Model Space, в който се намират графичните обекти на чертежа.
         Dim modelSpace As BlockTableRecord = TryCast(tr.GetObject(bt(BlockTableRecord.ModelSpace), OpenMode.ForRead), BlockTableRecord)
         If modelSpace Is Nothing Then Return result
-
+        ' Обхожда всички обекти, записани в Model Space.
         For Each objId As ObjectId In modelSpace
+            ' Опитва да получи обекта като блокова препратка.
+            ' Обектите, които не са BlockReference, се пропускат.
             Dim br As BlockReference = TryCast(tr.GetObject(objId, OpenMode.ForRead), BlockReference)
             If br Is Nothing Then Continue For
-
+            ' Отваря BlockTableRecord, към който сочи блоковата препратка.
             Dim btr As BlockTableRecord = TryCast(tr.GetObject(br.BlockTableRecord, OpenMode.ForRead), BlockTableRecord)
             If btr Is Nothing Then Continue For
-
+            ' Определя името на блока:
+            ' - за динамичен блок използва името на неговия DynamicBlockTableRecord;
+            ' - за статичен блок използва името на директно свързания BlockTableRecord.
             Dim blockName As String = If(br.IsDynamicBlock,
-                                         TryCast(tr.GetObject(br.DynamicBlockTableRecord, OpenMode.ForRead), BlockTableRecord)?.Name,
-                                         btr.Name)
-
+                                     TryCast(tr.GetObject(br.DynamicBlockTableRecord, OpenMode.ForRead), BlockTableRecord)?.Name,
+                                     btr.Name)
+            ' Проверява дали името на блока съвпада с „Датчик_ПАБ“.
+            ' Сравнението не прави разлика между главни и малки букви.
             If String.Equals(blockName, "Датчик_ПАБ", StringComparison.OrdinalIgnoreCase) Then
+                ' По подразбиране стойността на Visibility е празен текст.
                 Dim visValue As String = String.Empty
-
+                ' При динамичен блок обхожда наличните динамични свойства.
                 If br.IsDynamicBlock Then
                     For Each prop As DynamicBlockReferenceProperty In br.DynamicBlockReferencePropertyCollection
+                        ' Търси свойството с име „Visibility“.
                         If String.Equals(prop.PropertyName, "Visibility", StringComparison.OrdinalIgnoreCase) Then
+                            ' Преобразува стойността на свойството в текст.
+                            ' Ако стойността е Nothing, запазва празен текст.
                             visValue = If(prop.Value IsNot Nothing, prop.Value.ToString(), String.Empty)
                             Exit For
                         End If
                     Next
                 End If
-
+                ' Добавя нов запис за намерения датчик.
+                ' Първоначалните стойности показват, че блокът все още не е номериран
+                ' и не е определен като част от трасето.
                 result.Add(New БлокДатчикДанни With {
-                    .SequenceNumber = 0,
-                    .Id = br.ObjectId,
-                    .Visibility = visValue,
-                    .Position = br.Position,
-                    .AssignedAd = String.Empty,
-                    .AssignedNom = String.Empty,
-                    .AssignedZn = String.Empty,
-                    .IsOnLoop = False
-                })
+                               .SequenceNumber = 0,
+                               .Id = br.ObjectId,
+                               .Visibility = visValue,
+                               .Position = br.Position,
+                               .AssignedAd = String.Empty,
+                               .AssignedNom = String.Empty,
+                               .AssignedZn = String.Empty,
+                               .IsOnLoop = False
+                           })
             End If
         Next
-
+        ' Връща списъка с данните за всички намерени блокове „Датчик_ПАБ“.
         Return result
     End Function
+    ''' <summary>
+    ''' Определя кои блокове от списъка принадлежат към зададеното трасе,
+    ''' маркира ги като включени към контура и им присвоява поредни номера.
+    ''' 
+    ''' Обработката се извършва последователно по сегментите на трасето,
+    ''' като блоковете върху всеки сегмент се подреждат според разстоянието
+    ''' им от началото на съответния сегмент.
+    ''' </summary>
+    ''' <param name="blocks">
+    ''' Списък с данни за блоковете в чертежа.
+    ''' Използват се пространствените координати Position и флагът IsOnLoop.
+    ''' За намерените блокове се актуализират IsOnLoop и SequenceNumber.
+    ''' </param>
+    ''' <param name="segments">
+    ''' Списък със сегментите, изграждащи трасето.
+    ''' Сегментите се обработват в зададения ред, като ориентацията
+    ''' на всеки следващ сегмент се определя спрямо крайната точка
+    ''' на предходния обработен сегмент.
+    ''' </param>
+    ''' <param name="tolerance">
+    ''' Допустимо разстояние от позицията на блока до текущия сегмент.
+    ''' Блок се приема за принадлежащ към сегмента, когато резултатът
+    ''' от DistanceToPoint е по-малък или равен на зададения толеранс.
+    ''' </param>
+    ''' <remarks>
+    ''' Първоначално се проверява дали списъците съдържат елементи
+    ''' и дали допустимото отклонение не е отрицателно.
+    ''' 
+    ''' За всеки сегмент се определят неговите начална и крайна точка
+    ''' в двумерната равнина XY.
+    ''' 
+    ''' Ориентацията на сегмента се определя чрез сравнение на
+    ''' разстоянията от референтната точка на предходния сегмент
+    ''' до двата края на текущия сегмент. За начало се приема
+    ''' по-близкият край, а за цел – по-далечният край.
+    ''' При първия сегмент се запазва първоначалната му ориентация.
+    ''' 
+    ''' Като кандидати за маркиране се разглеждат само блоковете,
+    ''' които все още не са маркирани с IsOnLoop = True.
+    ''' Принадлежността им към текущия сегмент се определя
+    ''' чрез разстоянието от позицията на блока до сегмента.
+    ''' 
+    ''' Намерените блокове се подреждат по разстоянието от
+    ''' определения начален край на сегмента. Така се формира
+    ''' последователност на блоковете по текущия сегмент.
+    ''' 
+    ''' Всеки намерен блок получава:
+    ''' - IsOnLoop = True – маркиране като принадлежащ към контура;
+    ''' - SequenceNumber – пореден номер в общата последователност.
+    ''' 
+    ''' Номерирането е общо за всички обработени сегменти и започва
+    ''' от 1 при изпълнение на метода.
+    ''' </remarks>
     Private Sub МаркирайБлоковеПоКонтур(blocks As List(Of БлокДатчикДанни),
                                 segments As List(Of СегментТрасе),
                                 tolerance As Double)
+        ' Проверка за наличен и непразен списък с блокове.
         If blocks Is Nothing OrElse blocks.Count = 0 Then Return
+        ' Проверка за наличен и непразен списък със сегменти на трасето.
         If segments Is Nothing OrElse segments.Count = 0 Then Return
+        ' Отрицателният толеранс не е допустим.
         If tolerance < 0 Then Return
-
+        ' Общ пореден номер на блоковете, маркирани по контура.
+        ' Номерацията започва от 1 и се запазва между отделните сегменти.
         Dim seqNum As Integer = 0
+        ' Референтна точка за определяне на ориентацията на следващия сегмент.
+        ' Nullable типът позволява да се установи дали вече има обработен сегмент.
         Dim currentRefPt2d As Point2d? = Nothing
-
+        ' Последователно обхождане на всички сегменти на трасето.
         For sIdx As Integer = 0 To segments.Count - 1
+            ' Извличане на текущия сегмент.
             Dim seg As СегментТрасе = segments(sIdx)
+            ' Пропускане на неинициализиран сегмент.
             If seg Is Nothing Then Continue For
-
+            ' Преобразуване на началната и крайната точка на сегмента
+            ' от Point3d към Point2d, като се използват само координатите X и Y.
             Dim pStart2d As New Point2d(seg.StartPoint.X, seg.StartPoint.Y)
             Dim pEnd2d As New Point2d(seg.EndPoint.X, seg.EndPoint.Y)
-
-            ' Определяме началото и края на текущия сегмент спрямо предходната точка по контура
+            ' Определяме началото и края на текущия сегмент спрямо предходната точка по контура.
+            ' По подразбиране се запазва първоначалната ориентация на сегмента.
             Dim segOrigin2d As Point2d = pStart2d
             Dim segTarget2d As Point2d = pEnd2d
-
             If currentRefPt2d.HasValue Then
+                ' Изчисляване на разстоянието от референтната точка
+                ' до двата края на текущия сегмент.
                 Dim dStart As Double = currentRefPt2d.Value.GetDistanceTo(pStart2d)
                 Dim dEnd As Double = currentRefPt2d.Value.GetDistanceTo(pEnd2d)
-
+                ' Ако крайната точка е по-близо до референтната точка,
+                ' обръщаме посоката на обработка на текущия сегмент.
                 If dEnd < dStart Then
                     segOrigin2d = pEnd2d
                     segTarget2d = pStart2d
                 End If
             End If
-
-            ' Следващата референтна точка за следващия сегмент е краят на текущия
+            ' Следващата референтна точка за следващия сегмент е краят на текущия.
             currentRefPt2d = segTarget2d
-
-            ' Събираме немаркираните блокове, които лежат на текущия сегмент
+            ' Събиране на индексите на немаркираните блокове,
+            ' които се намират на допустимо разстояние от текущия сегмент.
             Dim matchedIndices As New List(Of Integer)()
+            ' Обхождане на всички блокове за проверка на принадлежността им
+            ' към текущия сегмент.
             For bIdx As Integer = 0 To blocks.Count - 1
+                ' Вече маркираните блокове не се обработват повторно.
                 If blocks(bIdx).IsOnLoop Then Continue For
-
+                ' Извличане на пространствената позиция на блока.
                 Dim pt As Point3d = blocks(bIdx).Position
+                ' Проверка дали разстоянието от блока до сегмента
+                ' е в рамките на зададения допустим толеранс.
                 If seg.DistanceToPoint(pt) <= tolerance Then
                     matchedIndices.Add(bIdx)
                 End If
             Next
-
+            ' Ако няма намерени блокове върху текущия сегмент,
+            ' преминаване към следващия сегмент от трасето.
             If matchedIndices.Count = 0 Then Continue For
+            ' Подреждане на намерените блокове по разстоянието им
+            ' от началото на текущия сегмент (segOrigin2d).
+            ' Така се определя последователността им по трасето.
+            matchedIndices.Sort(Function(idxA As Integer, idxB As Integer) As Integer
 
-            ' Подреждаме блоковете върху сегмента от началото (segOrigin2d) към края му
-            matchedIndices.Sort(
-            Function(idxA As Integer, idxB As Integer) As Integer
-                Dim ptA As New Point2d(blocks(idxA).Position.X, blocks(idxA).Position.Y)
-                Dim ptB As New Point2d(blocks(idxB).Position.X, blocks(idxB).Position.Y)
-                Dim distA As Double = segOrigin2d.GetDistanceTo(ptA)
-                Dim distB As Double = segOrigin2d.GetDistanceTo(ptB)
-                Return distA.CompareTo(distB)
-            End Function)
+                                    ' Двумерни координати на първия блок.
+                                    Dim ptA As New Point2d(blocks(idxA).Position.X, blocks(idxA).Position.Y)
 
+                                    ' Двумерни координати на втория блок.
+                                    Dim ptB As New Point2d(blocks(idxB).Position.X, blocks(idxB).Position.Y)
+
+                                    ' Разстояние от началото на сегмента до първия блок.
+                                    Dim distA As Double = segOrigin2d.GetDistanceTo(ptA)
+
+                                    ' Разстояние от началото на сегмента до втория блок.
+                                    Dim distB As Double = segOrigin2d.GetDistanceTo(ptB)
+
+                                    ' Сравнение на разстоянията за определяне на реда.
+                                    Return distA.CompareTo(distB)
+                                End Function)
+            ' Последователно маркиране и номериране на блоковете,
+            ' подредени по текущия сегмент.
             For Each bIdx As Integer In matchedIndices
+                ' Допълнителна проверка дали блокът вече не е маркиран.
                 If blocks(bIdx).IsOnLoop Then Continue For
-
+                ' Увеличаване на общия пореден номер.
                 seqNum += 1
+                ' Извличане на текущата структура в локална променлива.
+                ' БлокДатчикДанни е стойностен тип (Structure),
+                ' затова промените се извършват върху локалното копие.
                 Dim item As БлокДатчикДанни = blocks(bIdx)
+                ' Маркиране на блока като принадлежащ към контура.
                 item.IsOnLoop = True
+                ' Присвояване на поредния номер по трасето.
                 item.SequenceNumber = seqNum
+                ' Записване на променената структура обратно в списъка.
                 blocks(bIdx) = item
             Next
         Next
     End Sub
+    ''' <summary>
+    ''' Определя и присвоява номерата AD, NOM и ZN на датчиците
+    ''' и останалите устройства, включени към избрания шлейф.
+    ''' Номерирането се извършва според типа на блока,
+    ''' определен чрез неговото свойство Visibility.
+    ''' </summary>
+    ''' <param name="blocks">
+    ''' Списък с данни за блоковете на датчиците и устройствата.
+    ''' За всеки елемент се използват свойствата IsOnLoop и Visibility,
+    ''' а резултатите се записват в AssignedAd, AssignedNom и AssignedZn.
+    ''' </param>
+    ''' <param name="segments">
+    ''' Списък със сегментите на трасето. Използва се като условие
+    ''' за допустимост на операцията – при липса на сегменти
+    ''' номерирането не се изпълнява.
+    ''' </param>
+    ''' <param name="ed">
+    ''' AutoCAD Editor, чрез който се предоставя възможност
+    ''' за избор на номер на контура от командния прозорец.
+    ''' </param>
+    ''' <remarks>
+    ''' Първоначално се проверява дали списъците с блокове и сегменти
+    ''' съдържат елементи.
+    ''' 
+    ''' От потребителя се изисква избор на номер на контур
+    ''' измежду предварително зададените стойности от 01 до 08.
+    ''' Избраният номер се използва като стойност на ZN
+    ''' за адресируемите устройства, които не попадат
+    ''' в категориите със специално означение.
+    ''' 
+    ''' Съответствието между Visibility и стойността на ZN
+    ''' се определя чрез речника visibilityZnMap:
+    ''' - Адресируеми димооптични и термични датчици – номер на контура.
+    ''' - Адресируема сирена – ЗС.
+    ''' - Ръчен пожароизвестител – РП.
+    ''' - Изпълнително устройство – ИУ.
+    ''' - Сирена и звук – СЗС.
+    ''' 
+    ''' Номерирането използва отделни броячи:
+    ''' - NumАdress – общ пореден номер AD за всички обработвани устройства.
+    ''' - NumZS – пореден номер NOM за адресируемите сирени.
+    ''' - NumRP – пореден номер NOM за ръчните пожароизвестители.
+    ''' - NumIU – пореден номер NOM за изпълнителните устройства.
+    ''' - NumPD – пореден номер NOM за останалите устройства.
+    ''' 
+    ''' Обработват се само блоковете, за които IsOnLoop е True.
+    ''' 
+    ''' Стойностите AD и NOM се форматират като трицифрени числа
+    ''' с водещи нули чрез формата D3.
+    ''' 
+    ''' След определяне на стойностите структурата се записва обратно
+    ''' в съответната позиция на списъка blocks.
+    ''' </remarks>
     Private Sub НомерирайДатчици(blocks As List(Of БлокДатчикДанни),
                                   segments As List(Of СегментТрасе),
                                   ed As Editor)
+        ' Проверка за наличен и непразен списък с блокове.
         If blocks Is Nothing OrElse blocks.Count = 0 Then Return
+        ' Проверка за наличен и непразен списък със сегменти на трасето.
         If segments Is Nothing OrElse segments.Count = 0 Then Return
-
+        ' Подготовка на списък с допустимите номера на контури.
+        ' Потребителят трябва да избере една от предварително зададените стойности.
         Dim pko As New PromptKeywordOptions(vbLf & "Номер на контур [01/02/03/04/05/06/07/08]: ", "01 02 03 04 05 06 07 08")
+        ' Не се допуска потвърждаване без избор на ключова дума.
         pko.AllowNone = False
+        ' Извеждане на заявката в командния прозорец и получаване на избора.
         Dim pkr As PromptResult = ed.GetKeywords(pko)
+        ' Определяне на номера на контура.
+        ' При успешно потвърден избор се използва въведената стойност,
+        ' а при друг статус се задава резервна стойност "01".
         Dim loopNumber As String = If(pkr.Status = PromptStatus.OK, pkr.StringResult, "01")
-
+        ' Речник за съпоставяне на името на видимостта на блока
+        ' със съответната стойност на атрибута ZN.
+        ' StringComparer.OrdinalIgnoreCase осигурява сравнение
+        ' без разграничаване на главни и малки букви.
         Dim visibilityZnMap As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase) From {
-            {"ПАБ - Димооптичен адресируем", loopNumber},
-            {"ПАБ - Термичен адресируем - 7101", loopNumber},
-            {"ПАБ - Термичен адресируем с адаптер-7120", loopNumber},
-            {"ПАБ - Термичен адресируем диференциален", loopNumber},
-            {"ПАБ - Термичен адресируем комбиниран", loopNumber},
-            {"ПАБ - Сирена адресируема", "ЗС"},
-            {"Ръчен пожароизвестител адресируем", "РП"},
-            {"Изпълнително устройство", "ИУ"},
-            {"ПАБ - Сирена и Звук", "СЗС"}
+                                   {"ПАБ - Димооптичен адресируем", loopNumber},
+                                   {"ПАБ - Термичен адресируем - 7101", loopNumber},
+                                   {"ПАБ - Термичен адресируем с адаптер-7120", loopNumber},
+                                   {"ПАБ - Термичен адресируем диференциален", loopNumber},
+                                   {"ПАБ - Термичен адресируем комбиниран", loopNumber},
+                                   {"ПАБ - Сирена адресируема", "ЗС"},
+                                   {"Ръчен пожароизвестител адресируем", "РП"},
+                                   {"Изпълнително устройство", "ИУ"},
+                                   {"ПАБ - Сирена и Звук", "СЗС"}
         }
-
-
-
-        Dim NumАdress As Integer = 1
+        ' Инициализиране на броячите за отделните видове номерация.
+        ' NumAdress е общият пореден номер за атрибута AD.
+        Dim NumAdress As Integer = 1
+        ' Самостоятелни броячи за атрибута NOM по категории устройства.
         Dim NumZS As Integer = 1
         Dim NumRP As Integer = 1
         Dim NumIU As Integer = 1
         Dim NumPD As Integer = 1
-
+        ' Последователно обхождане на всички блокове в списъка.
         For i As Integer = 0 To blocks.Count - 1
+            ' Пропускане на блоковете, които не са включени към шлейф.
             If Not blocks(i).IsOnLoop Then Continue For
-
+            ' Извличане на името на видимостта.
+            ' При липса на стойност се използва празен низ,
+            ' след което се премахват водещите и крайните интервали.
             Dim visName As String = If(blocks(i).Visibility, String.Empty).Trim()
+            ' Променлива за определяне на стойността на атрибута ZN.
             Dim znValue As String
-
+            ' Извличане на съответната стойност на ZN от речника
+            ' според името на видимостта на блока.
             Dim mappedZn As String = visibilityZnMap(visName)
+            ' Инициализиране на поредния номер NOM за текущия блок.
             Dim nomValue As Integer = 0
-
+            ' Определяне на категорията на устройството
+            ' и използване на съответния самостоятелен брояч за NOM.
             Select Case visName
                 Case "ПАБ - Сирена адресируема"
+                    ' Адресируемите сирени получават ZN със стойност ЗС.
                     znValue = mappedZn
+                    ' Присвояване на текущия пореден номер за сирени.
                     nomValue = NumZS
+                    ' Подготовка на следващия номер за тази категория.
                     NumZS += 1
                 Case "Ръчен пожароизвестител адресируем"
+                    ' Ръчните пожароизвестители получават ZN със стойност РП.
                     znValue = mappedZn
+                    ' Присвояване на текущия пореден номер за ръчни пожароизвестители.
                     nomValue = NumRP
+                    ' Подготовка на следващия номер за тази категория.
                     NumRP += 1
                 Case "Изпълнително устройство"
+                    ' Изпълнителните устройства получават ZN със стойност ИУ.
                     znValue = mappedZn
+                    ' Присвояване на текущия пореден номер за изпълнителни устройства.
                     nomValue = NumIU
+                    ' Подготовка на следващия номер за тази категория.
                     NumIU += 1
                 Case Else
+                    ' Всички останали категории получават номера на избрания контур.
                     znValue = loopNumber
+                    ' Присвояване на текущия пореден номер от общия брояч за NOM
+                    ' на останалите устройства.
                     nomValue = NumPD
+                    ' Подготовка на следващия номер за тази група.
                     NumPD += 1
             End Select
+            ' Извличане на текущия елемент в локална променлива.
+            ' Тъй като БлокДатчикДанни е Structure (стойностен тип),
+            ' промените се извършват върху локалното копие.
             Dim item As БлокДатчикДанни = blocks(i)
-            item.AssignedAd = NumАdress.ToString("D3")
+            ' Присвояване на общия пореден номер AD във формат D3.
+            ' Например: 001, 002, 003.
+            item.AssignedAd = NumAdress.ToString("D3")
+            ' Присвояване на номера NOM според категорията на устройството.
+            ' Форматирането D3 осигурява трицифрена стойност с водещи нули.
             item.AssignedNom = nomValue.ToString("D3")
+            ' Присвояване на определената стойност на атрибута ZN.
             item.AssignedZn = znValue
+            ' Записване обратно на променената структура в списъка.
             blocks(i) = item
-            NumАdress += 1
+            ' Увеличаване на общия брояч AD за следващото устройство.
+            NumAdress += 1
         Next
     End Sub
+    ''' <summary>
+    ''' Записва присвоените стойности на атрибутите AD, NOM и ZN
+    ''' в блоковете на датчиците, които са маркирани като включени
+    ''' към шлейф.
+    ''' </summary>
+    ''' <param name="blocks">
+    ''' Списък с данни за блоковете на датчиците, съдържащи
+    ''' идентификаторите на блоковете и новите стойности на атрибутите.
+    ''' </param>
+    ''' <param name="db">
+    ''' Базата данни на AutoCAD чертежа, в която се намират блоковете.
+    ''' </param>
+    ''' <param name="ed">
+    ''' AutoCAD Editor, използван за извеждане на информация
+    ''' за броя обработени блокове.
+    ''' </param>
+    ''' <remarks>
+    ''' Обработват се само блокове, за които свойството IsOnLoop
+    ''' е със стойност True.
+    ''' 
+    ''' За всеки блок се проверява валидността на неговия ObjectId,
+    ''' след което се извлича съответният BlockReference.
+    ''' 
+    ''' Атрибутите на блока се обхождат последователно, като
+    ''' идентификацията им се извършва по Tag след премахване
+    ''' на околните интервали и преобразуване до главни букви.
+    ''' 
+    ''' При съвпадение на Tag със съответния атрибут се разрешава
+    ''' запис и се актуализира неговата текстова стойност:
+    ''' - AD – AssignedAd;
+    ''' - NOM – AssignedNom;
+    ''' - ZN – AssignedZn.
+    ''' 
+    ''' Всички промени се извършват в рамките на една транзакция,
+    ''' която се потвърждава след приключване на обработката.
+    ''' 
+    ''' Броячът updatedCount отчита броя блокове, преминали
+    ''' през обработката след проверките за включване към шлейф,
+    ''' валиден ObjectId и успешно извличане на BlockReference.
+    ''' Той не представлява брой на реално променените атрибути.
+    ''' </remarks>
     Private Sub ЗапишиАтрибутиБлокове(blocks As List(Of БлокДатчикДанни), db As Database, ed As Editor)
+        ' Проверка за наличен и непразен списък с блокове.
         If blocks Is Nothing OrElse blocks.Count = 0 Then Return
+        ' Проверка за налична база данни на чертежа.
         If db Is Nothing Then Return
+        ' Брояч на блоковете, преминали през обработката.
         Dim updatedCount As Integer = 0
-
+        ' Стартиране на транзакция за достъп и промяна на атрибутите.
         Using tr As Transaction = db.TransactionManager.StartTransaction()
+            ' Последователно обхождане на всички блокове в списъка.
             For i As Integer = 0 To blocks.Count - 1
+                ' Пропускане на датчиците, които не са включени към шлейф.
                 If Not blocks(i).IsOnLoop Then Continue For
+                ' Проверка дали ObjectId на блока е зададен и валиден.
                 If blocks(i).Id.IsNull OrElse Not blocks(i).Id.IsValid Then Continue For
-
+                ' Извличане на BlockReference за съответния датчик
+                ' с първоначален достъп само за четене.
                 Dim br As BlockReference = TryCast(tr.GetObject(blocks(i).Id, OpenMode.ForRead), BlockReference)
+                ' Пропускане, ако обектът не е BlockReference.
                 If br Is Nothing Then Continue For
-
+                ' Обхождане на всички атрибути, принадлежащи на блока.
                 For Each attId As ObjectId In br.AttributeCollection
+                    ' Извличане на AttributeReference с достъп за четене.
                     Dim attRef As AttributeReference = TryCast(tr.GetObject(attId, OpenMode.ForRead), AttributeReference)
+                    ' Пропускане на обекти, които не са AttributeReference.
                     If attRef Is Nothing Then Continue For
-
+                    ' Нормализиране на Tag:
+                    ' 1. Ако стойността е Nothing, използва се празен низ.
+                    ' 2. Премахват се водещите и крайните интервали.
+                    ' 3. Преобразува се до главни букви.
+                    ' Това осигурява сравнение на имената без зависимост
+                    ' от регистъра на буквите и околните интервали.
                     Dim tag As String = If(attRef.Tag, String.Empty).Trim().ToUpperInvariant()
-
+                    ' Определяне на новата стойност според името на атрибута.
                     Select Case tag
                         Case "AD"
+                            ' Разрешаване на запис в атрибута.
                             attRef.UpgradeOpen()
+                            ' Записване на присвоената стойност за AD.
                             attRef.TextString = blocks(i).AssignedAd
                         Case "NOM"
+                            ' Разрешаване на запис в атрибута.
                             attRef.UpgradeOpen()
+                            ' Записване на присвоената стойност за NOM.
                             attRef.TextString = blocks(i).AssignedNom
                         Case "ZN"
+                            ' Разрешаване на запис в атрибута.
                             attRef.UpgradeOpen()
+                            ' Записване на присвоената стойност за ZN.
                             attRef.TextString = blocks(i).AssignedZn
                     End Select
                 Next
-
+                ' Увеличаване на брояча след приключване на обхождането
+                ' на атрибутите на текущия блок.
                 updatedCount += 1
             Next
-
+            ' Потвърждаване на транзакцията и записване на промените.
             tr.Commit()
         End Using
-
+        ' Извеждане на обобщена информация в командния прозорец на AutoCAD,
+        ' ако е предоставен валиден Editor обект.
         If ed IsNot Nothing Then
             ed.WriteMessage(vbLf & $"Записани атрибути за {updatedCount} блока по контура.")
         End If
     End Sub
+
 End Class

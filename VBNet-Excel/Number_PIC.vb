@@ -37,7 +37,6 @@ Public Class FireLoopCommands
     Public Sub FIRE_LOOP()
         Dim нещо = NUMBER_FIRE_LOOP()
     End Sub
-
     Public Function NUMBER_FIRE_LOOP() As List(Of СегментТрасе)
         Dim doc As Document = Application.DocumentManager.MdiActiveDocument
         If doc Is Nothing Then Return Nothing
@@ -622,26 +621,71 @@ Public Class FireLoopCommands
         Return result
     End Function
     Private Sub МаркирайБлоковеПоКонтур(blocks As List(Of БлокДатчикДанни),
-                                    segments As List(Of СегментТрасе),
-                                    tolerance As Double)
+                                segments As List(Of СегментТрасе),
+                                tolerance As Double)
         If blocks Is Nothing OrElse blocks.Count = 0 Then Return
         If segments Is Nothing OrElse segments.Count = 0 Then Return
+        If tolerance < 0 Then Return
 
-        For i As Integer = 0 To blocks.Count - 1
-            Dim pt As Point3d = blocks(i).Position
-            Dim onLoop As Boolean = False
+        Dim seqNum As Integer = 0
+        Dim currentRefPt2d As Point2d? = Nothing
 
-            For Each seg As СегментТрасе In segments
-                If seg Is Nothing Then Continue For
+        For sIdx As Integer = 0 To segments.Count - 1
+            Dim seg As СегментТрасе = segments(sIdx)
+            If seg Is Nothing Then Continue For
+
+            Dim pStart2d As New Point2d(seg.StartPoint.X, seg.StartPoint.Y)
+            Dim pEnd2d As New Point2d(seg.EndPoint.X, seg.EndPoint.Y)
+
+            ' Определяме началото и края на текущия сегмент спрямо предходната точка по контура
+            Dim segOrigin2d As Point2d = pStart2d
+            Dim segTarget2d As Point2d = pEnd2d
+
+            If currentRefPt2d.HasValue Then
+                Dim dStart As Double = currentRefPt2d.Value.GetDistanceTo(pStart2d)
+                Dim dEnd As Double = currentRefPt2d.Value.GetDistanceTo(pEnd2d)
+
+                If dEnd < dStart Then
+                    segOrigin2d = pEnd2d
+                    segTarget2d = pStart2d
+                End If
+            End If
+
+            ' Следващата референтна точка за следващия сегмент е краят на текущия
+            currentRefPt2d = segTarget2d
+
+            ' Събираме немаркираните блокове, които лежат на текущия сегмент
+            Dim matchedIndices As New List(Of Integer)()
+            For bIdx As Integer = 0 To blocks.Count - 1
+                If blocks(bIdx).IsOnLoop Then Continue For
+
+                Dim pt As Point3d = blocks(bIdx).Position
                 If seg.DistanceToPoint(pt) <= tolerance Then
-                    onLoop = True
-                    Exit For
+                    matchedIndices.Add(bIdx)
                 End If
             Next
 
-            Dim item As БлокДатчикДанни = blocks(i)
-            item.IsOnLoop = onLoop
-            blocks(i) = item
+            If matchedIndices.Count = 0 Then Continue For
+
+            ' Подреждаме блоковете върху сегмента от началото (segOrigin2d) към края му
+            matchedIndices.Sort(
+            Function(idxA As Integer, idxB As Integer) As Integer
+                Dim ptA As New Point2d(blocks(idxA).Position.X, blocks(idxA).Position.Y)
+                Dim ptB As New Point2d(blocks(idxB).Position.X, blocks(idxB).Position.Y)
+                Dim distA As Double = segOrigin2d.GetDistanceTo(ptA)
+                Dim distB As Double = segOrigin2d.GetDistanceTo(ptB)
+                Return distA.CompareTo(distB)
+            End Function)
+
+            For Each bIdx As Integer In matchedIndices
+                If blocks(bIdx).IsOnLoop Then Continue For
+
+                seqNum += 1
+                Dim item As БлокДатчикДанни = blocks(bIdx)
+                item.IsOnLoop = True
+                item.SequenceNumber = seqNum
+                blocks(bIdx) = item
+            Next
         Next
     End Sub
     Private Sub НомерирайДатчици(blocks As List(Of БлокДатчикДанни),

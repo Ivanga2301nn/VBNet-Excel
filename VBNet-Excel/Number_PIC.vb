@@ -22,16 +22,35 @@ Public Class FireLoopCommands
     Public Property startSeg As СегментТрасе = Nothing
     Public Property endSeg As СегментТрасе = Nothing
 
+
+    ''' <summary>
+    ''' Представлява структура с данни за блок на датчик в чертежа.
+    ''' Съхранява идентификационна информация, геометрично положение,
+    ''' стойности на присвоени атрибути и информация за принадлежността
+    ''' на датчика към шлейф.
+    ''' </summary>
+    ''' <remarks>
+    ''' Структурата обединява данните за отделен блок на датчик,
+    ''' необходими за неговото идентифициране, обработка и проследяване
+    ''' в рамките на съответните операции с чертежа.
+    ''' </remarks>
     Public Structure БлокДатчикДанни
-        Public Property SequenceNumber As Integer
-        Public Property Id As ObjectId
-        Public Property Visibility As String
-        Public Property Position As Point3d
-        Public Property AssignedAd As String
-        Public Property AssignedNom As String
-        Public Property AssignedZn As String
+        Public Property SequenceNumber As Integer   ' Пореден номер на датчика в обработваната последователност.
+        Public Property Id As ObjectId              ' AutoCAD ObjectId на блока на датчика в базата данни на чертежа.
+        Public Property Visibility As String        ' Стойност на атрибута за видимost на блока.
+        Public Property Position As Point3d         ' Пространствени координати на позицията на блока в чертежа.
+        Public Property AssignedAd As String        ' Стойност на присвоения атрибут AD - Адрес на датчика.
+        Public Property AssignedNom As String       ' Стойност на присвоения атрибут NOM - Пореден номер в контура на датчика.
+        Public Property AssignedZn As String        ' Стойност на присвоения атрибут ZN - Зона/означение на датчика.
+        ''' <summary>
+        ''' Указва дали датчикът е включен към шлейф.
+        ''' True – датчикът е включен към шлейф.
+        ''' False – датчикът не е включен към шлейф.
+        ''' </summary>
         Public Property IsOnLoop As Boolean
+
     End Structure
+
 
     <CommandMethod("FIRE_LOOP")>
     Public Sub FIRE_LOOP()
@@ -564,14 +583,29 @@ Public Class FireLoopCommands
         If combinedIds.Length > 0 Then
             ed.SetImpliedSelection(combinedIds)
         End If
+        ФилтрирайИСортирайБлоковеПоКонтур(sensorBlocks)
         НомерирайДатчици(sensorBlocks, recognizedSegments, ed)
-
         ЗапишиАтрибутиБлокове(sensorBlocks, db, ed)
-
 
         Dim onLoopCount As Integer = sensorBlocks.Where(Function(b) b.IsOnLoop).Count()
         ed.WriteMessage(vbLf & $"Блокове Датчик_ПАБ общо: {sensorBlocks.Count}, по контура: {onLoopCount}.")
 
+    End Sub
+    Private Sub ФилтрирайИСортирайБлоковеПоКонтур(blocks As List(Of БлокДатчикДанни))
+        If blocks Is Nothing Then Return
+
+        ' Премахваме всички блокове, които не са в контура
+        For i As Integer = blocks.Count - 1 To 0 Step -1
+            If Not blocks(i).IsOnLoop Then
+                blocks.RemoveAt(i)
+            End If
+        Next
+
+        ' Сортираме останалите блокове по SequenceNumber във възходящ ред
+        blocks.Sort(
+        Function(a As БлокДатчикДанни, b As БлокДатчикДанни) As Integer
+            Return a.SequenceNumber.CompareTo(b.SequenceNumber)
+        End Function)
     End Sub
     Private Function ЗаредиБлоковеДатчикПАБ(db As Database, tr As Transaction) As List(Of БлокДатчикДанни)
         Dim result As New List(Of БлокДатчикДанни)()
@@ -701,61 +735,57 @@ Public Class FireLoopCommands
 
         Dim visibilityZnMap As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase) From {
             {"ПАБ - Димооптичен адресируем", loopNumber},
-            {"ПАБ - Термичен адресуем - 7101", loopNumber},
-            {"ПАБ - Термичен адресуем с адаптер-7120", loopNumber},
-            {"ПАБ - Термичен адресуем диференциален", loopNumber},
-            {"ПАБ - Термичен адресуем комбиниран", loopNumber},
+            {"ПАБ - Термичен адресируем - 7101", loopNumber},
+            {"ПАБ - Термичен адресируем с адаптер-7120", loopNumber},
+            {"ПАБ - Термичен адресируем диференциален", loopNumber},
+            {"ПАБ - Термичен адресируем комбиниран", loopNumber},
             {"ПАБ - Сирена адресируема", "ЗС"},
             {"Ръчен пожароизвестител адресируем", "РП"},
-            {"Изпълнително устройство", "ИУ"}
+            {"Изпълнително устройство", "ИУ"},
+            {"ПАБ - Сирена и Звук", "СЗС"}
         }
 
-        Dim Numadress As Integer = 1
+
+
+        Dim NumАdress As Integer = 1
         Dim NumZS As Integer = 1
         Dim NumRP As Integer = 1
         Dim NumIU As Integer = 1
-        Dim seqNum As Integer = 0
+        Dim NumPD As Integer = 1
 
         For i As Integer = 0 To blocks.Count - 1
             If Not blocks(i).IsOnLoop Then Continue For
 
             Dim visName As String = If(blocks(i).Visibility, String.Empty).Trim()
-            'Dim mappedZn As String = Nothing
-            'If Not visibilityZnMap.TryGetValue(visName, mappedZn) Then Continue For
             Dim znValue As String
 
-            'visibilityZnMap.TryGetValue(visName, mappedZn)
             Dim mappedZn As String = visibilityZnMap(visName)
             Dim nomValue As Integer = 0
 
             Select Case visName
                 Case "ПАБ - Сирена адресируема"
+                    znValue = mappedZn
                     nomValue = NumZS
                     NumZS += 1
-                    znValue = mappedZn
                 Case "Ръчен пожароизвестител адресируем"
+                    znValue = mappedZn
                     nomValue = NumRP
                     NumRP += 1
-                    znValue = mappedZn
                 Case "Изпълнително устройство"
+                    znValue = mappedZn
                     nomValue = NumIU
                     NumIU += 1
-                    znValue = mappedZn
                 Case Else
-                    nomValue = Numadress
                     znValue = loopNumber
+                    nomValue = NumPD
+                    NumPD += 1
             End Select
-
-            seqNum += 1
-
             Dim item As БлокДатчикДанни = blocks(i)
-            item.SequenceNumber = seqNum
-            item.AssignedAd = Numadress.ToString("D3")
+            item.AssignedAd = NumАdress.ToString("D3")
             item.AssignedNom = nomValue.ToString("D3")
             item.AssignedZn = znValue
             blocks(i) = item
-
-            Numadress += 1
+            NumАdress += 1
         Next
     End Sub
     Private Sub ЗапишиАтрибутиБлокове(blocks As List(Of БлокДатчикДанни), db As Database, ed As Editor)

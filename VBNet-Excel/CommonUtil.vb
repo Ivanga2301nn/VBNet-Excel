@@ -1797,8 +1797,6 @@ Public Class CommonUtil
         ' Върни ObjectId на новосъздадената линия
         Return blkRecIdNow
     End Function
-
-
     Public Function GetAparati(SelectedSet As SelectionSet) As Array
         ' Получаване на текущия документ в AutoCAD
         Dim acDoc As Document = Application.DocumentManager.MdiActiveDocument

@@ -1,12 +1,15 @@
 ﻿Imports System
 Imports System.Collections.Generic
 Imports System.Linq
+Imports System.Text
+Imports System.Text.RegularExpressions
 Imports Autodesk.AutoCAD.ApplicationServices
 Imports Autodesk.AutoCAD.Colors
 Imports Autodesk.AutoCAD.DatabaseServices
 Imports Autodesk.AutoCAD.EditorInput
 Imports Autodesk.AutoCAD.Geometry
 Imports Autodesk.AutoCAD.Runtime
+Imports iTextSharp.text.pdf
 
 Public Class FireLoopCommands
     ' Толеранси за разпознаване на контура (сегменти / прекъсвания по трасето)
@@ -21,7 +24,6 @@ Public Class FireLoopCommands
     Public Property BlockTolerance As Double = BlockToleranceScale50
     Public Property startSeg As СегментТрасе = Nothing
     Public Property endSeg As СегментТрасе = Nothing
-
 
     ''' <summary>
     ''' Представлява структура с данни за блок на датчик в чертежа.
@@ -48,10 +50,7 @@ Public Class FireLoopCommands
         ''' False – датчикът не е включен към шлейф.
         ''' </summary>
         Public Property IsOnLoop As Boolean
-
     End Structure
-
-
     <CommandMethod("FIRE_LOOP")>
     Public Sub FIRE_LOOP()
         Dim нещо = NUMBER_FIRE_LOOP()
@@ -612,6 +611,9 @@ Public Class FireLoopCommands
         ЗапишиАтрибутиБлокове(sensorBlocks, db, ed)
         ' Определя броя на блоковете, които са маркирани като принадлежащи към контура.
         Dim onLoopCount As Integer = sensorBlocks.Where(Function(b) b.IsOnLoop).Count()
+
+        ПровериКонтурIFS7002(sensorBlocks, recognizedSegments, ed)
+
         ' Извежда обобщена информация за общия брой заредени блокове
         ' и броя на блоковете, определени като част от контура.
         ed.WriteMessage(vbLf & $"Блокове Датчик_ПАБ общо: {sensorBlocks.Count}, по контура: {onLoopCount}.")
@@ -831,19 +833,14 @@ Public Class FireLoopCommands
             ' от началото на текущия сегмент (segOrigin2d).
             ' Така се определя последователността им по трасето.
             matchedIndices.Sort(Function(idxA As Integer, idxB As Integer) As Integer
-
                                     ' Двумерни координати на първия блок.
                                     Dim ptA As New Point2d(blocks(idxA).Position.X, blocks(idxA).Position.Y)
-
                                     ' Двумерни координати на втория блок.
                                     Dim ptB As New Point2d(blocks(idxB).Position.X, blocks(idxB).Position.Y)
-
                                     ' Разстояние от началото на сегмента до първия блок.
                                     Dim distA As Double = segOrigin2d.GetDistanceTo(ptA)
-
                                     ' Разстояние от началото на сегмента до втория блок.
                                     Dim distB As Double = segOrigin2d.GetDistanceTo(ptB)
-
                                     ' Сравнение на разстоянията за определяне на реда.
                                     Return distA.CompareTo(distB)
                                 End Function)
@@ -929,7 +926,7 @@ Public Class FireLoopCommands
         If segments Is Nothing OrElse segments.Count = 0 Then Return
         ' Подготовка на списък с допустимите номера на контури.
         ' Потребителят трябва да избере една от предварително зададените стойности.
-        Dim pko As New PromptKeywordOptions(vbLf & "Номер на контур [01/02/03/04/05/06/07/08]: ", "01 02 03 04 05 06 07 08")
+        Dim pko As New PromptKeywordOptions(vbLf & "Номер на контур [01/02/03/04]: ", "01 02 03 04")
         ' Не се допуска потвърждаване без избор на ключова дума.
         pko.AllowNone = False
         ' Извеждане на заявката в командния прозорец и получаване на избора.
@@ -1133,5 +1130,269 @@ Public Class FireLoopCommands
             ed.WriteMessage(vbLf & $"Записани атрибути за {updatedCount} блока по контура.")
         End If
     End Sub
+
+    Private Function ПровериКонтурIFS7002(blocks As List(Of БлокДатчикДанни),
+                                     segments As List(Of СегментТрасе),
+                                     ed As Editor) As List(Of String)
+        ' Константи по изискванията за контур на UniPOS IFS7002
+        Const MaxAddressesPerLoop As Integer = 125
+        Const MaxLoopLengthMeters As Double = 1000.0
+        Const MaxSignalLoopCurrentMa As Double = 200.0
+        Const MaxLoopResistanceOhm As Double = 100.0
+
+        ' Чертежът е в сантиметри -> 1 cm = 0.01 m
+        Const UnitToMetersFactor As Double = 0.01
+        ' Допълнителна дължина за вертикалните участъци:
+        ' РП, сирени и изпълнителни устройства – 3.00 m
+        Const ExtraMetersForHighDevices As Double = 3.0
+        ' Допълнителна дължина за датчици и СЗС – 0.60 m
+        Const ExtraMetersForDetectors As Double = 0.6
+
+        ' Проектни допустими падове на напрежение (V)
+        Const MaxVoltageDropStandbyV As Double = 2.0
+        Const MaxVoltageDropAlarmV As Double = 4.0
+
+        ' Настройки за проверка на по-малко сечение (напр. 1.0 mm2 -> 0.5 mm2)
+        Const CurrentSectionLabel As String = "1.0 mm2"
+        Const CandidateSmallerSectionLabel As String = "0.5 mm2"
+        Const CandidateSmallerOhmPerM As Double = 0.0712 ' двужилно за 0.5 mm2 (rho = 0.0178)
+
+        ' Дежурен ток по код на устройство / контур (mA)
+        Dim standbyCurrentMa As New Dictionary(Of String, Double)(StringComparer.OrdinalIgnoreCase) From {
+                                    {"ДАТЧИК", 0.2},
+                                    {"РП", 0.2},
+                                    {"ЗС", 0.2},
+                                    {"СЗС", 0.2},
+                                    {"ИУ", 0.2}
+        }
+
+        ' Ток при задействане / аларма по код на устройство / контур (mA)
+        Dim alarmCurrentMa As New Dictionary(Of String, Double)(StringComparer.OrdinalIgnoreCase) From {
+                                    {"ДАТЧИК", 0.5},
+                                    {"РП", 0.5},
+                                    {"ЗС", 15.0},
+                                    {"СЗС", 15.0},
+                                    {"ИУ", 5.0}
+        }
+        ' Двужилно съпротивление на 1 m трасе (Ohm/m) по име на слой (rho = 0.0178 Ohm*mm2/m: 2 * rho / S)
+        Dim resistanceByLayer As New Dictionary(Of String, Double)(StringComparer.OrdinalIgnoreCase) From {
+                                                {"EL_JC_2x05", 0.0712},
+                                                {"EL_JC_2x05_sig", 0.0712},
+                                                {"EL_JC_2x05_zahr", 0.0712},
+                                                {"EL_JC_2x10", 0.0356},
+                                                {"EL_JC_2x15_А", 0.0237},
+                                                {"EL_JC_2x15_Б", 0.0237},
+                                                {"EL_JC_2x75", 0.0475},
+                                                {"EL_JC_3x05", 0.0712},
+                                                {"EL_JC_3x10", 0.0356},
+                                                {"EL_JC_3x75", 0.0475},
+                                                {"EL_JC_4x05", 0.0712},
+                                                {"EL_JC_4x10", 0.0356},
+                                                {"EL_JC_4x75", 0.0475}
+        }
+
+        Dim issues As New List(Of String)()
+        Dim suggestions As New List(Of String)()
+
+        ' 1. Броене на устройства (вкл. брой РП) и сумиране на токовете по контура
+
+        Dim loopCount As Integer = 0
+        Dim rpCount As Integer = 0
+        Dim zsCount As Integer = 0
+        Dim iuCount As Integer = 0
+        Dim detectorCount As Integer = 0
+        Dim szsCount As Integer = 0
+
+
+        Dim totalStandbyMa As Double = 0.0
+        Dim totalAlarmMa As Double = 0.0
+        For Each b In blocks
+            Select Case b.AssignedZn
+                Case "РП"
+                    rpCount += 1
+                    totalStandbyMa += standbyCurrentMa("РП")
+                    totalAlarmMa += alarmCurrentMa("РП")
+                Case "ЗС"
+                    zsCount += 1
+                    totalStandbyMa += standbyCurrentMa("ЗС")
+                    totalAlarmMa += alarmCurrentMa("ЗС")
+                Case "СЗС"
+                    szsCount += 1
+                    totalStandbyMa += standbyCurrentMa("СЗС")
+                    totalAlarmMa += alarmCurrentMa("СЗС")
+                Case "ИУ"
+                    iuCount += 1
+                    totalStandbyMa += standbyCurrentMa("ИУ")
+                    totalAlarmMa += alarmCurrentMa("ИУ")
+                Case Else
+                    detectorCount += 1
+                    totalStandbyMa += standbyCurrentMa("ДАТЧИК")
+                    totalAlarmMa += alarmCurrentMa("ДАТЧИК")
+            End Select
+            loopCount += 1
+        Next
+        If loopCount > MaxAddressesPerLoop Then
+            issues.Add($"Превишен брой устройства в контура: {loopCount} (макс. {MaxAddressesPerLoop}).")
+        End If
+
+        If totalStandbyMa > MaxSignalLoopCurrentMa Then
+            issues.Add($"Превишен дежурен ток на контура: {totalStandbyMa:F2} mA (макс. {MaxSignalLoopCurrentMa:F1} mA).")
+        End If
+
+        If totalAlarmMa > MaxSignalLoopCurrentMa Then
+            issues.Add($"Превишен ток при задействане на контура: {totalAlarmMa:F2} mA (макс. {MaxSignalLoopCurrentMa:F1} mA).")
+        End If
+
+        ' 2. Дължина на трасето в метри (сегменти в cm -> m + добавка за всеки РП)
+        Dim geomLengthMeters As Double = 0.0
+        If segments IsNot Nothing Then
+            For Each seg In segments
+                If seg Is Nothing Then Continue For
+                Dim segLenCm As Double = If(seg.Length > 0.0, seg.Length, seg.StartPoint.DistanceTo(seg.EndPoint))
+                geomLengthMeters += segLenCm * UnitToMetersFactor
+            Next
+        End If
+
+        Dim totalLengthMeters As Double = geomLengthMeters +
+                                          (rpCount + zsCount + iuCount) * ExtraMetersForHighDevices +
+                                          (detectorCount + szsCount) * ExtraMetersForDetectors
+
+
+        If totalLengthMeters > MaxLoopLengthMeters Then
+            issues.Add($"Превишена дължина на контура: {totalLengthMeters:F2} m (макс. {MaxLoopLengthMeters:F2} m).")
+        End If
+
+        ' 3. Съпротивление и пад на напрежение по заложеното в проекта + симулация с по-малко сечение
+        Dim totalResistanceOhm As Double = 0.0
+        Dim voltageDropStandbyV As Double = 0.0
+        Dim voltageDropAlarmV As Double = 0.0
+
+        Dim simResistanceOhm As Double = 0.0
+        Dim simDropStandbyV As Double = 0.0
+        Dim simDropAlarmV As Double = 0.0
+        Dim hasSmallerCandidate As Boolean = False
+
+        Dim currentStandbyA As Double = totalStandbyMa / 1000.0
+        Dim currentAlarmA As Double = totalAlarmMa / 1000.0
+
+        If segments IsNot Nothing Then
+            For Each seg In segments
+                If seg Is Nothing Then Continue For
+
+                Dim segLenCm As Double = If(seg.Length > 0.0, seg.Length, seg.StartPoint.DistanceTo(seg.EndPoint))
+                Dim segLenM As Double = segLenCm * UnitToMetersFactor
+
+                Dim layerKey As String = If(seg.LayerName, String.Empty).Trim()
+                Dim ohmPerM As Double = 0.0
+
+                If resistanceByLayer.TryGetValue(layerKey, ohmPerM) AndAlso ohmPerM > 0.0 Then
+                    ' Реално изчисление по слоя от проекта
+                    Dim segOhm As Double = segLenM * ohmPerM
+                    totalResistanceOhm += segOhm
+                    voltageDropStandbyV += currentStandbyA * segOhm
+                    voltageDropAlarmV += currentAlarmA * segOhm
+
+                    ' Симулация: ако сегментът е с по-дебел кабел (по-малко Ohm/m от кандидата за по-тънък)
+                    If ohmPerM < CandidateSmallerOhmPerM Then
+                        hasSmallerCandidate = True
+                        Dim simSegOhm As Double = segLenM * CandidateSmallerOhmPerM
+                        simResistanceOhm += simSegOhm
+                        simDropStandbyV += currentStandbyA * simSegOhm
+                        simDropAlarmV += currentAlarmA * simSegOhm
+                    Else
+                        ' За сегменти, които вече са с по-тънък или равен кабел, взимаме реалното им съпротивление
+                        simResistanceOhm += segOhm
+                        simDropStandbyV += currentStandbyA * segOhm
+                        simDropAlarmV += currentAlarmA * segOhm
+                    End If
+                Else
+                    issues.Add($"Сегмент (Id={seg.ObjectId}, слой='{seg.LayerName}'): липсва съпротивление за слоя.")
+                End If
+            Next
+        End If
+
+        If totalResistanceOhm > MaxLoopResistanceOhm Then
+            issues.Add($"Превишено съпротивление на контура: {totalResistanceOhm:F2} Ohm (макс. {MaxLoopResistanceOhm:F1} Ohm).")
+        End If
+
+        If voltageDropStandbyV > MaxVoltageDropStandbyV Then
+            issues.Add($"Превишен пад на напрежение в дежурен режим: {voltageDropStandbyV:F2} V (макс. {MaxVoltageDropStandbyV:F2} V).")
+        End If
+
+        If voltageDropAlarmV > MaxVoltageDropAlarmV Then
+            issues.Add($"Превишен пад на напрежение при задействане: {voltageDropAlarmV:F2} V (макс. {MaxVoltageDropAlarmV:F2} V).")
+        End If
+
+        If hasSmallerCandidate AndAlso
+            simResistanceOhm <= MaxLoopResistanceOhm AndAlso
+            simDropStandbyV <= MaxVoltageDropStandbyV AndAlso
+            simDropAlarmV <= MaxVoltageDropAlarmV Then
+            suggestions.Add($"Заложено сечение {CurrentSectionLabel}, но сечение {CandidateSmallerSectionLabel} също ще удовлетвори изискването (R={simResistanceOhm:F2} Ohm, dU деж={simDropStandbyV:F2} V, задеј={simDropAlarmV:F2} V).")
+        End If
+
+        ' 4. Проверка за попълнени AD / NOM / ZN и извличане на номера на контура (01..04) от AssignedZn
+        Dim loopNumberText As String = ""
+
+        If blocks IsNot Nothing Then
+            For Each b In blocks
+                If String.IsNullOrWhiteSpace(b.AssignedAd) OrElse
+                    String.IsNullOrWhiteSpace(b.AssignedNom) OrElse
+                    String.IsNullOrWhiteSpace(b.AssignedZn) Then
+                    issues.Add($"Устройство с SequenceNumber={b.SequenceNumber} (Id={b.Id}) няма попълнени AD / NOM / ZN.")
+                End If
+                Dim zn As String = If(b.AssignedZn, String.Empty).Trim()
+                If Not String.IsNullOrEmpty(zn) Then
+                    ' Търси 01, 02, 03 или 04 (като отделен токен или част от означение, напр. "K01", "Z02", "03/1", "4")
+                    Dim m As Match = Regex.Match(zn, "(?<!\d)0*([1-4])(?!\d)")
+                    If m.Success Then
+                        Dim num As Integer = Integer.Parse(m.Groups(1).Value)
+                        loopNumberText = num.ToString("00")
+                    End If
+                End If
+            Next
+        End If
+        Dim reportText As String = String.Empty
+        Dim sb As New StringBuilder()
+
+        If ed IsNot Nothing Then
+            sb.AppendLine($"=== Контур №    {loopNumberText} ===")
+            sb.AppendLine($"  Устройства:   {loopCount}/{MaxAddressesPerLoop}")
+            sb.AppendLine($"  ДАТЧИК:        {detectorCount}")
+            sb.AppendLine($"  РП:                  {rpCount}")
+            sb.AppendLine($"  Сирена:          {zsCount}")
+            sb.AppendLine($"  Изпъл. у-во:   {iuCount}")
+
+            sb.AppendLine($"  Дължина:       {totalLengthMeters:F2} m")
+            sb.AppendLine($"  Ток (mA):деж. {totalStandbyMa:F2} mA | задейст. {totalAlarmMa:F2} mA (макс. {MaxSignalLoopCurrentMa:F1} mA)")
+            sb.AppendLine($"  Съпрот. R:    {totalResistanceOhm:F2} Ωm (макс. {MaxLoopResistanceOhm:F1} Ωm)")
+            sb.AppendLine($"  Пад ΔU (V):   деж. {voltageDropStandbyV:F2} V | задейст. {voltageDropAlarmV:F2} V")
+            If issues.Count + suggestions.Count > 0 Then
+                sb.AppendLine($"  Забележки:  {issues.Count}")
+                For Each msg In issues
+                    sb.AppendLine("    [!] " & msg)
+                Next
+                For Each tip In suggestions
+                    sb.AppendLine("    [i] " & tip)
+                Next
+            End If
+            reportText = sb.ToString().TrimEnd()
+            ed.WriteMessage(vbLf & reportText.Replace(vbCrLf, vbLf))
+            If Not String.IsNullOrWhiteSpace(reportText) Then
+                Dim ppr As PromptPointResult = ed.GetPoint(vbLf & "Посочи точка за вмъкване на отчета (или Esc за пропускане): ")
+                If ppr.Status = PromptStatus.OK Then
+                    Dim mtextContent As String = reportText.Replace(vbCrLf, "\P").Replace(vbLf, "\P")
+                    Dim util As New CommonUtil()
+                    util.InsertMText(
+                    strMtext:=mtextContent,
+                    InsertPoint:=ppr.Value,
+                    layer:="EL__DIM",         ' смени с целевия слой
+                    dbTextHeight:=2.5 ' съобрази с височината на текста в чертежа
+                )
+                End If
+            End If
+        End If
+
+        Return issues
+    End Function
 
 End Class

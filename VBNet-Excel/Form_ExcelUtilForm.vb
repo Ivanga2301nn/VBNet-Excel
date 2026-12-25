@@ -3342,8 +3342,17 @@ Public Class Form_ExcelUtilForm
                 Case "19'' шаблон"
                     Text_Dostawka = "разделителен панел; " & wsInternet.Cells(i, 6).Value & "U"
                 Case "19'' шкаф"
-                    Text_Dostawka = "19'' комуникационен шкаф (RACK); " & wsInternet.Cells(i, 5).Value & "U"
-                    Aranv_vert = Aranv_vert + wsInternet.Cells(i, 5).Value / 4
+                    If wsInternet.Cells(i, 5).Value.ToString().Trim() = "-" Then
+                        MsgBox("Опа! Този RACK май е по поръчка! :)" & vbCrLf &
+                               "Автоматиката вдига ръце – моля, въведете ръчно височината в U." & vbCrLf &
+                               "И нека шкафът не се окаже 42U... освен ако наистина е такъв! :D",
+                               MsgBoxStyle.Exclamation, "RACK с характер")
+                    Else
+                        Text_Dostawka = "19'' комуникационен шкаф (RACK); " & wsInternet.Cells(i, 5).Value & "U"
+                        Aranv_vert = Aranv_vert + wsInternet.Cells(i, 5).Value / 4
+                    End If
+
+
                 Case "Качване", "Розетка_1", "Табло_Ново", "ELEKTRO",
                      "коакс.кабел RG6/64", "FTP 4x2х24AWG", "ПТПВ 1х2х0,5мм²",
                      "19'' Switch", "19'' Телефонна централа", "19'' сервер",

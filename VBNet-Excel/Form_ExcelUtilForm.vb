@@ -164,7 +164,7 @@ Public Class Form_ExcelUtilForm
         Call InsertObekt()
 
     End Sub
-    Private Function InsertObekt() As String
+    Public Function InsertObekt() As String
         Dim zapis As New Dictionary(Of String, String)
         ' Получаване на активния документ
         Dim acDoc As Document = Application.DocumentManager.MdiActiveDocument

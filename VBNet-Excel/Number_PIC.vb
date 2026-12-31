@@ -9,7 +9,7 @@ Imports Autodesk.AutoCAD.DatabaseServices
 Imports Autodesk.AutoCAD.EditorInput
 Imports Autodesk.AutoCAD.Geometry
 Imports Autodesk.AutoCAD.Runtime
-Imports iTextSharp.text.pdf
+
 
 Public Class FireLoopCommands
     ' Толеранси за разпознаване на контура (сегменти / прекъсвания по трасето)

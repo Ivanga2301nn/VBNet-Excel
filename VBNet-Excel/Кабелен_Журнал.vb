@@ -3,11 +3,13 @@ Imports System.Collections.Generic
 Imports System.IO
 Imports System.Linq
 Imports System.Runtime.InteropServices
+Imports System.Runtime.InteropServices.ComTypes
 Imports Autodesk.AutoCAD.ApplicationServices
 Imports Autodesk.AutoCAD.DatabaseServices
 Imports Autodesk.AutoCAD.EditorInput
 Imports Autodesk.AutoCAD.Geometry
 Imports Autodesk.AutoCAD.Runtime
+Imports Microsoft.Office.Interop
 
 Public Class Кабелен_Журнал
 
@@ -143,38 +145,6 @@ Public Class Кабелен_Журнал
             doc.Editor.WriteMessage(vbLf & " - " & елементТК.НомерТК & ": " & елементТК.Участъци.Count.ToString() & " участъка")
         Next
     End Sub
-
-    <CommandMethod("ТК_ЕКСПОРТ")>
-    Public Sub ТК_ЕКСПОРТ()
-        Dim doc As Document = Application.DocumentManager.MdiActiveDocument
-        If doc Is Nothing Then Return
-        Dim ed As Editor = doc.Editor
-
-        If _буферТК.Count = 0 Then
-            ed.WriteMessage(vbLf & "Буферът е празен — няма ТК за експорт.")
-            Return
-        End If
-
-        Dim pso As New PromptSaveFileOptions(vbLf & "Запиши кабелния журнал като Excel файл: ")
-        pso.Filter = "Excel Workbook (*.xlsx)|*.xlsx|Excel 97-2003 (*.xls)|*.xls"
-        Dim psr As PromptFileNameResult = ed.GetFileNameForSave(pso)
-        If psr.Status <> PromptStatus.OK OrElse String.IsNullOrWhiteSpace(psr.StringResult) Then
-            ed.WriteMessage(vbLf & "Експортът е отменен.")
-            Return
-        End If
-
-        Dim пътФайл As String = psr.StringResult.Trim()
-        Dim грешка As String = String.Empty
-
-        If ЕкспортирайВExcel(пътФайл, грешка) Then
-            Dim бройТК As Integer = _буферТК.Count
-            _буферТК.Clear()
-            ed.WriteMessage(vbLf & "Експортирани са " & бройТК.ToString() & " ТК в '" & пътФайл & "'. Буферът е изчистен.")
-        Else
-            ed.WriteMessage(vbLf & "Грешка при експорт в Excel: " & грешка & " Буферът е запазен.")
-        End If
-    End Sub
-
     Private Shared Function ОпределиНомерТК(db As Database,
                                           сегменти As List(Of СегментТрасе),
                                           индексЕлектро As List(Of ОбектЕлектро),
@@ -210,7 +180,6 @@ Public Class Кабелен_Журнал
 
         Return срещания.OrderByDescending(Function(kv) kv.Value).First().Key
     End Function
-
     ''' <summary>
     ''' Индексира еднократно блоковете (с КРЪГ, ТАБЛО, Visibility) и Donut-ите в слой ELEKTRO.
     ''' </summary>
@@ -265,7 +234,6 @@ Public Class Кабелен_Журнал
 
         Return резултат
     End Function
-
     Private Shared Sub ПрочетиАтрибутиКръгТабло(br As BlockReference,
                                                  tr As Transaction,
                                                  ByRef кръг As String,
@@ -289,7 +257,6 @@ Public Class Кабелен_Журнал
             End If
         Next
     End Sub
-
     Private Shared Function ПрочетиVisibility(br As BlockReference) As String
         If br Is Nothing OrElse Not br.IsDynamicBlock Then Return String.Empty
 
@@ -305,7 +272,6 @@ Public Class Кабелен_Журнал
 
         Return String.Empty
     End Function
-
     Private Shared Function ЕDonut(pl As Polyline) As Boolean
         If pl Is Nothing OrElse Not pl.Closed OrElse pl.NumberOfVertices < 2 Then Return False
 
@@ -315,7 +281,6 @@ Public Class Кабелен_Журнал
 
         Return False
     End Function
-
     Private Shared Function ПрочетиТипЛиния(ent As Entity, tr As Transaction) As String
         If ent Is Nothing OrElse tr Is Nothing Then Return String.Empty
 
@@ -328,7 +293,6 @@ Public Class Кабелен_Журнал
         Dim ltRec As LinetypeTableRecord = TryCast(tr.GetObject(ltId, OpenMode.ForRead), LinetypeTableRecord)
         Return If(ltRec Is Nothing, ent.Linetype, ltRec.Name)
     End Function
-
     Private Shared Function НамериНайБлизъкЕлектро(точка As Point3d,
                                                   индексЕлектро As List(Of ОбектЕлектро),
                                                   радиус As Double,
@@ -349,7 +313,6 @@ Public Class Кабелен_Журнал
 
         Return найДобър
     End Function
-
     Private Shared Function ФорматирайВъзел(точка As Point3d,
                                             индексЕлектро As List(Of ОбектЕлектро),
                                             номерТК As String,
@@ -380,115 +343,53 @@ Public Class Кабелен_Журнал
         Return поПодразбиране
     End Function
 
-    Private Shared Function ЕкспортирайВExcel(пътФайл As String, ByRef грешка As String) As Boolean
-        грешка = String.Empty
-        Dim xlApp As Object = Nothing
-        Dim xlWorkbooks As Object = Nothing
-        Dim xlWorkbook As Object = Nothing
-        Dim xlSheets As Object = Nothing
-        Dim wsЖурнал As Object = Nothing
-        Dim wsЛегенда As Object = Nothing
+    <CommandMethod("ТК_ЕКСПОРТ")>
+    Public Sub ТК_ЕКСПОРТ()
+        Dim doc As Document = Application.DocumentManager.MdiActiveDocument
+        If doc Is Nothing Then Return
+        Dim ed As Editor = doc.Editor
+
+        If _буферТК.Count = 0 Then
+            ed.WriteMessage(vbLf & "Буферът е празен — няма ТК за експорт.")
+            Return
+        End If
+
+        Dim fullName As String = doc.Name
+        Dim filePath As String = Path.GetDirectoryName(fullName)
+        Dim fileName As String = Path.GetFileNameWithoutExtension(fullName)
+
+        If String.IsNullOrWhiteSpace(filePath) OrElse Not Directory.Exists(filePath) Then
+            filePath = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)
+        End If
+        Dim nameExcel As String = Path.Combine(filePath, "Кабелен_Журнал.xlsx")
+
+        If File.Exists(nameExcel) Then
+            ed.WriteMessage(vbLf & "Файлът съществува: " & nameExcel)
+        Else
+            СъздайExcelФайл(nameExcel)
+        End If
+    End Sub
+    Private Shared Sub СъздайExcelФайл(nameExcel As String)
+        Dim xlType As Type = Type.GetTypeFromProgID("Excel.Application")
+
+        Dim xlApp As Object = Activator.CreateInstance(xlType)
+        xlApp.Visible = False
+        xlApp.DisplayAlerts = False
+
+        Dim xlWorkbooks As Object = xlApp.Workbooks
+        Dim xlWorkbook As Object = xlWorkbooks.Add()
+        Dim xlSheets As Object = xlWorkbook.Worksheets
+        Dim wsЖурнал As Object = xlSheets.Item(1)
 
         Try
-            Dim xlType As Type = Type.GetTypeFromProgID("Excel.Application")
-            If xlType Is Nothing Then
-                грешка = "Не е открит инсталиран Microsoft Excel."
-                Return False
-            End If
-
-            Dim грешкаПодготовка As String = String.Empty
-            If Not ОсигуриИПоправиBlockXlsx(пътФайл, грешкаПодготовка) Then
-                грешка = "Подготовка на файла: " & грешкаПодготовка
-                Return False
-            End If
-
-            xlApp = Activator.CreateInstance(xlType)
-            xlApp.Visible = False
-            xlApp.DisplayAlerts = False
-
-            xlWorkbooks = xlApp.Workbooks
-            If File.Exists(пътФайл) Then
-                xlWorkbook = xlWorkbooks.Open(пътФайл)
-            Else
-                xlWorkbook = xlWorkbooks.Add()
-            End If
-
-            xlSheets = xlWorkbook.Worksheets
-            wsЖурнал = ВземиИлиСъздайЛист(xlSheets, "Журнал")
-            wsЛегенда = ВземиИлиСъздайЛист(xlSheets, "Легенда_РК")
-
-            If String.IsNullOrWhiteSpace(CStr(wsЖурнал.Cells(1, 1).Value)) Then
-                wsЖурнал.Cells(1, 1).Value = "Номер ТК"
-                wsЖурнал.Cells(1, 2).Value = "От възел"
-                wsЖурнал.Cells(1, 3).Value = "До възел"
-                wsЖурнал.Cells(1, 4).Value = "Дължина"
-                wsЖурнал.Cells(1, 5).Value = "Тип линия"
-                wsЖурнал.Cells(1, 6).Value = "Слой"
-                wsЖурнал.Cells(1, 7).Value = "Забележка"
-            End If
-
-            Dim редЖурнал As Integer = НамериСледващСвободенРед(wsЖурнал, 1)
-            Dim редЛегенда As Integer = НамериСледващСвободенРед(wsЛегенда, 1)
-            If редЛегенда = 1 Then
-                wsЛегенда.Cells(1, 1).Value = "Номер ТК"
-                wsЛегенда.Cells(1, 2).Value = "Условен възел"
-                wsЛегенда.Cells(1, 3).Value = "Бележка"
-                редЛегенда = 2
-            End If
-
-            Dim записаниРК As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
-
-            For Each tk As ЗаписТоковКръг In _буферТК
-                If tk Is Nothing Then Continue For
-                For Each уч As ЗаписУчастък In tk.Участъци
-                    If уч Is Nothing Then Continue For
-
-                    Dim еУсловноРК As Boolean = (уч.ОтВъзел.StartsWith("РК-", StringComparison.OrdinalIgnoreCase) OrElse
-                                                  уч.ДоВъзел.StartsWith("РК-", StringComparison.OrdinalIgnoreCase))
-                    Dim забележка As String = If(еУсловноРК, "Условно РК (от Donut в ELEKTRO — провери номера)", String.Empty)
-
-                    wsЖурнал.Cells(редЖурнал, 1).Value = уч.НомерТК
-                    wsЖурнал.Cells(редЖурнал, 2).Value = уч.ОтВъзел
-                    wsЖурнал.Cells(редЖурнал, 3).Value = уч.ДоВъзел
-                    wsЖурнал.Cells(редЖурнал, 4).Value = уч.Дължина
-                    wsЖурнал.Cells(редЖурнал, 5).Value = уч.ТипЛиния
-                    wsЖурнал.Cells(редЖурнал, 6).Value = уч.Слой
-                    wsЖурнал.Cells(редЖурнал, 7).Value = забележка
-                    редЖурнал += 1
-
-                    If еУсловноРК Then
-                        For Each възел In New String() {уч.ОтВъзел, уч.ДоВъзел}
-                            If възел.StartsWith("РК-", StringComparison.OrdinalIgnoreCase) Then
-                                Dim ключ As String = уч.НомерТК & "|" & възел
-                                If записаниРК.Add(ключ) Then
-                                    wsЛегенда.Cells(редЛегенда, 1).Value = уч.НомерТК
-                                    wsЛегенда.Cells(редЛегенда, 2).Value = възел
-                                    wsЛегенда.Cells(редЛегенда, 3).Value = "Автоматично разпознато разклонение (Donut) в слой ELEKTRO"
-                                    редЛегенда += 1
-                                End If
-                            End If
-                        Next
-                    End If
-                Next
-            Next
-
-            If File.Exists(пътФайл) Then
-                xlWorkbook.Save()
-            Else
-                xlWorkbook.SaveAs(пътФайл)
-            End If
-
-            Return True
-        Catch ex As System.Exception
-            грешка = ex.Message
-            грешка = ex.Message
-            Return False
+            wsЖурнал.Name = "Журнал"
+            ОправиЛистЖурнал(wsЖурнал)
+            xlWorkbook.SaveAs(nameExcel)
         Finally
-            ОсвободиCOM(wsЛегенда)
             ОсвободиCOM(wsЖурнал)
             ОсвободиCOM(xlSheets)
             If xlWorkbook IsNot Nothing Then
-                Try : xlWorkbook.Close(SaveChanges:=False) : Catch : End Try
+                Try : xlWorkbook.Close(False) : Catch : End Try
                 ОсвободиCOM(xlWorkbook)
             End If
             ОсвободиCOM(xlWorkbooks)
@@ -499,181 +400,153 @@ Public Class Кабелен_Журнал
             GC.Collect()
             GC.WaitForPendingFinalizers()
         End Try
-    End Function
-    Private Shared Function ВземиИлиСъздайЛист(xlSheets As Object, имеЛист As String) As Object
-        For Each ws As Object In xlSheets
-            If String.Equals(CStr(ws.Name), имеЛист, StringComparison.OrdinalIgnoreCase) Then
-                Return ws
-            End If
-            ОсвободиCOM(ws)
-        Next
-
-        Dim новЛист As Object = xlSheets.Add(After:=xlSheets(xlSheets.Count))
-        новЛист.Name = имеЛист
-        Return новЛист
-    End Function
-
-    Private Shared Function НамериСледващСвободенРед(ws As Object, колона As Integer) As Integer
-        Dim последниРед As Integer = ws.Cells(ws.Rows.Count, колона).End(-4162).Row ' xlUp = -4162
-        If последниРед = 1 AndAlso String.IsNullOrWhiteSpace(CStr(ws.Cells(1, колона).Value)) Then
-            Return 1
-        End If
-        Return последниРед + 1
-    End Function
+    End Sub
     Private Shared Sub ОсвободиCOM(ByRef obj As Object)
-        If obj IsNot Nothing Then
-            Try
-                Marshal.FinalReleaseComObject(obj)
-            Catch
-            Finally
-                obj = Nothing
-            End Try
-        End If
-    End Sub
-
-    ''' <summary>
-    ''' Създава Block.xlsx ако липсва, или проверява и поправя листовете и заглавията му.
-    ''' </summary>
-    Private Shared Function ОсигуриИПоправиBlockXlsx(пътФайл As String, ByRef грешка As String) As Boolean
-        грешка = String.Empty
-
-        If String.IsNullOrWhiteSpace(пътФайл) Then
-            грешка = "Невалиден път до Block.xlsx."
-            Return False
-        End If
-
-        Dim xlApp As Object = Nothing
-        Dim xlWorkbooks As Object = Nothing
-        Dim xlWorkbook As Object = Nothing
-        Dim xlSheets As Object = Nothing
-        Dim wsЖурнал As Object = Nothing
-        Dim wsЛегенда As Object = Nothing
-
+        If obj Is Nothing Then Return
         Try
-            Dim папка As String = Path.GetDirectoryName(пътФайл)
-            If Not String.IsNullOrWhiteSpace(папка) AndAlso Not Directory.Exists(папка) Then
-                Directory.CreateDirectory(папка)
+            If System.Runtime.InteropServices.Marshal.IsComObject(obj) Then
+                System.Runtime.InteropServices.Marshal.FinalReleaseComObject(obj)
             End If
-
-            Dim xlType As Type = Type.GetTypeFromProgID("Excel.Application")
-            If xlType Is Nothing Then
-                грешка = "Не е открит инсталиран Microsoft Excel."
-                Return False
-            End If
-
-            xlApp = Activator.CreateInstance(xlType)
-            xlApp.Visible = False
-            xlApp.DisplayAlerts = False
-
-            xlWorkbooks = xlApp.Workbooks
-            Dim съществуваФайл As Boolean = File.Exists(пътФайл)
-            Dim новФайл As Boolean = Not съществуваФайл
-
-            If съществуваФайл Then
-                Try
-                    xlWorkbook = xlWorkbooks.Open(пътФайл, UpdateLinks:=0, ReadOnly:=False)
-                Catch
-                    ' Резервно копие на повреден файл и пресъздаване на чисто
-                    Dim архивПът As String = Path.Combine(
-                        папка,
-                        Path.GetFileNameWithoutExtension(пътФайл) & "_broken_" & DateTime.Now.ToString("yyyyMMdd_HHmmss") & Path.GetExtension(пътФайл))
-                    Try
-                        File.Copy(пътФайл, архивПът, overwrite:=True)
-                    Catch
-                    End Try
-
-                    ОсвободиCOM(xlWorkbook)
-                    xlWorkbook = xlWorkbooks.Add()
-                    новФайл = True
-                End Try
-            Else
-                xlWorkbook = xlWorkbooks.Add()
-            End If
-
-            xlSheets = xlWorkbook.Worksheets
-            wsЖурнал = ВземиИлиСъздайЛист(xlSheets, "Журнал")
-            wsЛегенда = ВземиИлиСъздайЛист(xlSheets, "Легенда_РК")
-
-            wsЖурнал.Visible = -1   ' xlSheetVisible
-            wsЛегенда.Visible = -1  ' xlSheetVisible
-
-            ПоправиЗаглавияЖурнал(wsЖурнал)
-            ПоправиЗаглавияЛегенда(wsЛегенда)
-
-            ' Премахваме празния Sheet1 по подразбиране, ако има поне 2 листа
-            ИзтрийПразенSheetПоПодразбиране(xlSheets)
-
-            If новФайл Then
-                ' 51 = xlOpenXMLWorkbook (.xlsx)
-                xlWorkbook.SaveAs(пътФайл, FileFormat:=51)
-            Else
-                xlWorkbook.Save()
-            End If
-
-            Return True
-        Catch ex As System.Exception
-            грешка = ex.Message
-            Return False
+        Catch
         Finally
-            ОсвободиCOM(wsЛегенда)
-            ОсвободиCOM(wsЖурнал)
-            ОсвободиCOM(xlSheets)
-            If xlWorkbook IsNot Nothing Then
-                Try : xlWorkbook.Close(SaveChanges:=False) : Catch : End Try
-                ОсвободиCOM(xlWorkbook)
-            End If
-            ОсвободиCOM(xlWorkbooks)
-            If xlApp IsNot Nothing Then
-                Try : xlApp.Quit() : Catch : End Try
-                ОсвободиCOM(xlApp)
-            End If
-            GC.Collect()
-            GC.WaitForPendingFinalizers()
+            obj = Nothing
         End Try
-    End Function
+    End Sub
 
-    Private Shared Sub ПоправиЗаглавияЖурнал(ws As Object)
-        Dim заглавия As String() = {"Номер ТК", "От възел", "До възел", "Дължина", "Тип линия", "Слой", "Забележка"}
+    Private Shared Sub ОправиЛистЖурнал(wsЖурнал As Object)
+        Dim заглавия As String() = {"Означение на кабела",
+                                    "Начало",
+                                    "Край",
+                                    "тип и сечение на кабела [mm²]",
+                                    "дължина [m]",
+                                    "полага се"}
+        Dim шириниКолони As Double() = {23, 23, 23, 23, 23, 23}
+
+        For i As Integer = 0 To шириниКолони.Length - 1
+            Dim колонаОбласт As Object = wsЖурнал.Columns(i + 1)
+            With колонаОбласт
+                .ColumnWidth = шириниКолони(i)
+            End With
+            ОсвободиCOM(колонаОбласт)
+        Next
+
+        Dim pageSetup As Object = wsЖурнал.PageSetup
+        With pageSetup
+            .PaperSize = 9 ' xlPaperA4
+            .Orientation = 2 ' xlLandscape
+            .CenterHorizontally = True
+            .TopMargin = 2.5 * 28.3464567
+            .BottomMargin = 1.5 * 28.3464567
+            .LeftMargin = 0.5 * 28.3464567
+            .RightMargin = 0.5 * 28.3464567
+            .CenterFooter = "стр. &P от &N"
+        End With
+        ОсвободиCOM(pageSetup)
+        Dim диапазон As Object = wsЖурнал.Range("A:Z")
+        With диапазон
+            .Font.Name = "Cambria"
+            .Font.Size = 12
+            .WrapText = True
+        End With
+        ОсвободиCOM(диапазон)
+        Dim заглавиеОбласт As Object = wsЖурнал.Range("A1:F1")
+        With заглавиеОбласт
+            .Merge()
+            .RowHeight = 14
+            .HorizontalAlignment = -4108 ' xlCenter
+            .VerticalAlignment = -4108   ' xlCenter
+            With .Font
+                .Name = "Cambria"
+                .Size = 14
+                .Bold = True
+            End With
+        End With
+        ОсвободиCOM(заглавиеОбласт)
+
+        Dim клеткаЗаглавие As Object = wsЖурнал.Range("A1")
+        клеткаЗаглавие.Value = "КАБЕЛЕН ЖУРНАЛ"
+        ОсвободиCOM(клеткаЗаглавие)
+
+        Dim текстОбект As String = ""
+        Using frm As New Form_ExcelUtilForm()
+            текстОбект = frm.InsertObekt()
+        End Using
+
+        Dim обектОбласт As Object = wsЖурнал.Range("A2:F2")
+        With обектОбласт
+            .Merge()
+            .RowHeight = 42
+            .VerticalAlignment = -4160   ' xlVAlignTop
+            .HorizontalAlignment = -4131 ' xlHAlignLeft
+            With .Font
+                .Name = "Cambria"
+                .Size = 12
+                .Bold = True
+            End With
+        End With
+        ОсвободиCOM(обектОбласт)
+        Dim клеткаОбект As Object = wsЖурнал.Range("A2")
+        клеткаОбект.Value = "ОБЕКТ: " & текстОбект
+        ОсвободиCOM(клеткаОбект)
+
+        Dim обектАнтетка As Object = wsЖурнал.Range("A3:F3")
+        With обектАнтетка
+            .RowHeight = 31
+            .VerticalAlignment = Excel.XlVAlign.xlVAlignCenter
+            .HorizontalAlignment = Excel.XlHAlign.xlHAlignCenter
+            With .Interior
+                .Pattern = Excel.XlPattern.xlPatternSolid
+                .PatternColorIndex = 24
+                .ThemeColor = Excel.XlThemeColor.xlThemeColorDark1
+                .TintAndShade = -0.2
+                .PatternTintAndShade = 0
+            End With
+            .Font.Bold = vbTrue
+            .Font.Size = 12
+            .WrapText = vbTrue
+            .Font.ColorIndex = Excel.XlColorIndex.xlColorIndexAutomatic
+            .Borders(Excel.XlBordersIndex.xlDiagonalDown).LineStyle = Excel.XlLineStyle.xlLineStyleNone
+            .Borders(Excel.XlBordersIndex.xlDiagonalUp).LineStyle = Excel.XlLineStyle.xlLineStyleNone
+            .Borders(Excel.XlBordersIndex.xlInsideHorizontal).LineStyle = Excel.XlLineStyle.xlLineStyleNone
+            With .Borders(Excel.XlBordersIndex.xlEdgeLeft)
+                .LineStyle = Excel.XlLineStyle.xlContinuous
+                .ColorIndex = Excel.XlColorIndex.xlColorIndexAutomatic
+                .TintAndShade = 0
+                .Weight = Excel.XlBorderWeight.xlMedium
+            End With
+            With .Borders(Excel.XlBordersIndex.xlEdgeTop)
+                .LineStyle = Excel.XlLineStyle.xlContinuous
+                .ColorIndex = Excel.XlColorIndex.xlColorIndexAutomatic
+                .TintAndShade = 0
+                .Weight = Excel.XlBorderWeight.xlMedium
+            End With
+            With .Borders(Excel.XlBordersIndex.xlEdgeBottom)
+                .LineStyle = Excel.XlLineStyle.xlContinuous
+                .ColorIndex = Excel.XlColorIndex.xlColorIndexAutomatic
+                .TintAndShade = 0
+                .Weight = Excel.XlBorderWeight.xlMedium
+            End With
+            With .Borders(Excel.XlBordersIndex.xlEdgeRight)
+                .LineStyle = Excel.XlLineStyle.xlContinuous
+                .ColorIndex = Excel.XlColorIndex.xlColorIndexAutomatic
+                .TintAndShade = 0
+                .Weight = Excel.XlBorderWeight.xlMedium
+            End With
+            With .Borders(Excel.XlBordersIndex.xlInsideVertical)
+                .LineStyle = Excel.XlLineStyle.xlContinuous
+                .ColorIndex = Excel.XlColorIndex.xlColorIndexAutomatic
+                .TintAndShade = 0
+                .Weight = Excel.XlBorderWeight.xlThin
+            End With
+        End With
+        ОсвободиCOM(обектАнтетка)
+
         For i As Integer = 0 To заглавия.Length - 1
-            Dim текущо As String = If(ws.Cells(1, i + 1).Value Is Nothing, String.Empty, CStr(ws.Cells(1, i + 1).Value).Trim())
-            If String.IsNullOrWhiteSpace(текущо) Then
-                ws.Cells(1, i + 1).Value = заглавия(i)
-            End If
+            wsЖурнал.Cells(3, i + 1).Value = заглавия(i)
         Next
+
     End Sub
 
-    Private Shared Sub ПоправиЗаглавияЛегенда(ws As Object)
-        Dim заглавия As String() = {"Номер ТК", "Условен възел", "Бележка"}
-        For i As Integer = 0 To заглавия.Length - 1
-            Dim текущо As String = If(ws.Cells(1, i + 1).Value Is Nothing, String.Empty, CStr(ws.Cells(1, i + 1).Value).Trim())
-            If String.IsNullOrWhiteSpace(текущо) Then
-                ws.Cells(1, i + 1).Value = заглавия(i)
-            End If
-        Next
-    End Sub
 
-    Private Shared Sub ИзтрийПразенSheetПоПодразбиране(xlSheets As Object)
-        If xlSheets Is Nothing OrElse CInt(xlSheets.Count) <= 2 Then Return
 
-        For i As Integer = CInt(xlSheets.Count) To 1 Step -1
-            Dim ws As Object = xlSheets(i)
-            Dim име As String = CStr(ws.Name)
-            If име.StartsWith("Sheet", StringComparison.OrdinalIgnoreCase) OrElse име.StartsWith("Лист", StringComparison.OrdinalIgnoreCase) Then
-                Dim usedRange As Object = ws.UsedRange
-                Dim имаДанни As Boolean = False
-                If usedRange IsNot Nothing Then
-                    Dim rCount As Integer = CInt(usedRange.Rows.Count)
-                    Dim cCount As Integer = CInt(usedRange.Columns.Count)
-                    If rCount > 1 OrElse cCount > 1 OrElse Not String.IsNullOrWhiteSpace(CStr(ws.Cells(1, 1).Value)) Then
-                        имаДанни = True
-                    End If
-                    ОсвободиCOM(usedRange)
-                End If
-                If Not имаДанни Then
-                    Try : ws.Delete() : Catch : End Try
-                End If
-            End If
-            ОсвободиCOM(ws)
-        Next
-    End Sub
 End Class

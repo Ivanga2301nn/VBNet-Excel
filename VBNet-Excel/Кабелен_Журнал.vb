@@ -16,6 +16,49 @@ Public Class Кабелен_Журнал
     Private Const СЛОЙ_ЕЛЕКТРО As String = "ELEKTRO"
     Dim cu As CommonUtil = New CommonUtil()
 
+    Public Structure КлючВъзел2D
+        Public Property Вид As String           ' "ТАБЛО", "БЛОК", "РК"
+        Public Property Идентификатор As String  ' ObjectId.ToString() или квантуван "X_Y"
+
+        Public Shared Function ОтТочка2D(pt As Point3d, tol As Double) As КлючВъзел2D
+            Dim stepSize As Double = If(tol <= 0.0001, 0.001, tol)
+            Dim qx As Long = CLng(Math.Round(pt.X / stepSize))
+            Dim qy As Long = CLng(Math.Round(pt.Y / stepSize))
+            Return New КлючВъзел2D With {
+            .Вид = "РК",
+            .Идентификатор = $"{qx}_{qy}"
+        }
+        End Function
+    End Structure
+
+    Public Class ЗаписСегментТК
+        Public Property НомерТК As String
+        Public Property СегментId As ObjectId
+        Public Property Дължина As Double
+
+        Public Property НачалоТекст As String          ' Напр. "ГРТ" или "Д1"
+        Public Property КрайТекст As String            ' Винаги блок или "Дk"
+
+        Public Property НачалоКлюч As КлючВъзел2D
+        Public Property КрайКлюч As КлючВъзел2D
+
+        ' Неориентиран ключ за засичане на вече добавен участък между две кутии/възли
+        Public ReadOnly Property КанониченКлючРебро As String
+            Get
+                Dim a As String = $"{НачалоКлюч.Вид}:{НачалоКлюч.Идентификатор}"
+                Dim b As String = $"{КрайКлюч.Вид}:{КрайКлюч.Идентификатор}"
+                If String.CompareOrdinal(a, b) <= 0 Then
+                    Return $"{a}|{b}"
+                End If
+                Return $"{b}|{a}"
+            End Get
+        End Property
+    End Class
+
+
+
+
+
     ''' <summary>
     ''' Един участък от веригата на токовия кръг (ред в журнала).
     ''' </summary>
@@ -55,84 +98,6 @@ Public Class Кабелен_Журнал
     ' Временен буфер за събраните ТК в текущата сесия (без запис в DWG и без отваряне на Excel за всеки ТК).
     Private Shared ReadOnly _буферТК As New List(Of ЗаписТоковКръг)()
 
-    <CommandMethod("ТК_ДОБАВИ")>
-    Public Sub ТК_ДОБАВИ()
-        Dim doc As Document = Application.DocumentManager.MdiActiveDocument
-        If doc Is Nothing Then Return
-        Dim ed As Editor = doc.Editor
-        ' 1. Извличане на геометрията от съществуващия код (без ръчно питане за ТК)
-        Dim fireCmd As New FireLoopCommands()
-        Dim сегменти As List(Of СегментТрасе) = fireCmd.NUMBER_FIRE_LOOP()
-        If сегменти Is Nothing OrElse сегменти.Count = 0 Then
-            ed.WriteMessage(vbLf & "Не са разпознати сегменти за ТК.")
-            Return
-        End If
-        ' 2. Еднократно индексиране на блоковете и Donut-ите в ELEKTRO
-        Dim индексЕлектро As List(Of ОбектЕлектро) = ИндексирайЕлектро(doc.Database)
-        Dim броячРК As New Dictionary(Of String, Integer)(StringComparer.OrdinalIgnoreCase)
-        Dim радиусТърсене As Double = 25.0 ' Нагоди спрямо единиците на чертежа
-        ' 3. Определяме номера на ТК от атрибут КРЪГ на блоковете около сегментите
-        Dim номерТК As String = ОпределиНомерТК(doc.Database, сегменти, индексЕлектро, радиусТърсене)
-        Dim запис As New ЗаписТоковКръг With {.НомерТК = номерТК}
-
-        Using tr As Transaction = doc.Database.TransactionManager.StartTransaction()
-            For Each seg In сегменти
-                If seg Is Nothing Then Continue For
-
-                Dim дължина As Double = 0.0
-                Dim типЛиния As String = String.Empty
-                Dim началоТочка As Point3d = Point3d.Origin
-                Dim крайТочка As Point3d = Point3d.Origin
-                Dim имаГеометрия As Boolean = False
-
-                If Not seg.ObjectId.IsNull Then
-                    Dim ent As Entity = TryCast(tr.GetObject(seg.ObjectId, OpenMode.ForRead), Entity)
-                    If ent IsNot Nothing Then
-                        типЛиния = ПрочетиТипЛиния(ent, tr)
-                        Dim curve As Curve = TryCast(ent, Curve)
-                        If curve IsNot Nothing Then
-                            началоТочка = curve.StartPoint
-                            крайТочка = curve.EndPoint
-                            имаГеометрия = True
-                            Try
-                                дължина = curve.GetDistanceAtParameter(curve.EndParam)
-                            Catch
-                                дължина = 0.0
-                            End Try
-                        End If
-                    End If
-                End If
-                Dim отВъзел As String = "Начало"
-                Dim доВъзел As String = "Край"
-                If имаГеометрия Then
-                    отВъзел = ФорматирайВъзел(началоТочка, индексЕлектро, запис.НомерТК, броячРК, радиусТърсене, "Начало")
-                    доВъзел = ФорматирайВъзел(крайТочка, индексЕлектро, запис.НомерТК, броячРК, радиусТърсене, "Край")
-                End If
-                запис.Участъци.Add(New ЗаписУчастък With {
-                    .НомерТК = запис.НомерТК,
-                    .ОтВъзел = отВъзел,
-                    .ДоВъзел = доВъзел,
-                    .Дължина = дължина,
-                    .ТипЛиния = типЛиния,
-                    .Слой = seg.LayerName
-                })
-            Next
-            tr.Commit()
-        End Using
-        _буферТК.Add(запис)
-        ed.WriteMessage(vbLf & "Добавен ТК '" & запис.НомерТК & "' (" & запис.Участъци.Count.ToString() & " участъка). Общо в буфера: " & _буферТК.Count.ToString() & ".")
-    End Sub
-
-    <CommandMethod("ТК_СПИСЪК")>
-    Public Sub ТК_СПИСЪК()
-        Dim doc As Document = Application.DocumentManager.MdiActiveDocument
-        If doc Is Nothing Then Return
-
-        doc.Editor.WriteMessage(vbLf & "Събрани ТК в буфера: " & _буферТК.Count.ToString())
-        For Each елементТК As ЗаписТоковКръг In _буферТК
-            doc.Editor.WriteMessage(vbLf & " - " & елементТК.НомерТК & ": " & елементТК.Участъци.Count.ToString() & " участъка")
-        Next
-    End Sub
     Private Shared Function ОпределиНомерТК(db As Database,
                                           сегменти As List(Of СегментТрасе),
                                           индексЕлектро As List(Of ОбектЕлектро),
@@ -469,14 +434,77 @@ Public Class Кабелен_Журнал
 
         Return String.Empty
     End Function
+    ''' <summary>
+    ''' Проверява дали подадената полилиния отговаря на използвания
+    ''' в проекта геометричен критерий за разпознаване на обект тип Donut.
+    ''' 
+    ''' Проверката се извършва чрез анализ на стойностите Bulge
+    ''' на отделните сегменти на полилинията.
+    ''' 
+    ''' Първоначално се проверява дали:
+    ''' - Подаденият обект съществува.
+    ''' - Полилинията е затворена (Closed).
+    ''' - Съдържа поне два върха (NumberOfVertices).
+    ''' 
+    ''' Ако някое от тези условия не е изпълнено, обектът
+    ''' не се приема за Donut и функцията връща False.
+    ''' 
+    ''' След това се обхождат всички върхове на полилинията
+    ''' и се проверява абсолютната стойност на Bulge за всеки от тях.
+    ''' Ако поне една стойност е по-голяма от 0.2,
+    ''' полилинията се разпознава като Donut и се връща True.
+    ''' 
+    ''' Важно: Функцията използва опростен геометричен критерий,
+    ''' а не проверка за конкретна форма или размер на кръг.
+    ''' Следователно тя определя обектите като Donut единствено
+    ''' въз основа на затворената полилиния и наличието на сегмент
+    ''' с достатъчно голяма стойност на Bulge.
+    ''' </summary>
+    ''' <param name="pl">
+    ''' Полилиния от AutoCAD тип Polyline, която трябва да бъде
+    ''' проверена за съответствие с критерия за Donut.
+    ''' </param>
+    ''' <returns>
+    ''' Връща True, ако полилинията е затворена, има поне два върха
+    ''' и съдържа поне един сегмент с абсолютна стойност на Bulge,
+    ''' по-голяма от 0.2.
+    ''' Във всички останали случаи връща False.
+    ''' </returns>
     Private Shared Function ЕDonut(pl As Polyline) As Boolean
+
+        ' Извършва първоначална проверка на подадената полилиния.
+        ' Ако обектът липсва, не е затворен или съдържа по-малко
+        ' от два върха, той не отговаря на минималните условия
+        ' за разпознаване като Donut.
+        ' В тези случаи проверката приключва незабавно с резултат False.
         If pl Is Nothing OrElse Not pl.Closed OrElse pl.NumberOfVertices < 2 Then Return False
 
+        ' Обхожда всички върхове на полилинията.
+        ' Индексът започва от 0 и достига до последния връх,
+        ' чийто индекс е NumberOfVertices - 1.
         For i As Integer = 0 To pl.NumberOfVertices - 1
+
+            ' Извлича Bulge стойността за сегмента, започващ
+            ' от текущия връх на полилинията.
+            ' Bulge определя геометричната характеристика на дъговия
+            ' сегмент между текущия връх и следващия връх.
+            ' При стойност 0 сегментът е права линия.
+            ' Абсолютната стойност се използва, за да не се отчита
+            ' посоката на дъгата при проверката.
+            '
+            ' Ако абсолютната стойност е по-голяма от 0.2,
+            ' текущият сегмент отговаря на зададения критерий
+            ' за наличие на дъгов елемент.
+            ' Достатъчно е един сегмент да изпълни условието,
+            ' за да бъде цялата полилиния разпозната като Donut.
             If Math.Abs(pl.GetBulgeAt(i)) > 0.2 Then Return True
         Next
 
+        ' Ако обхождането приключи без нито един сегмент
+        ' с абсолютна стойност на Bulge над 0.2,
+        ' полилинията не отговаря на критерия за Donut.
         Return False
+
     End Function
     ''' <summary>
     ''' Определя и връща действителното име на типа линия (Linetype),
@@ -1016,7 +1044,6 @@ Public Class Кабелен_Журнал
             wsЖурнал.Cells(3, i + 1).Value = заглавия(i)
         Next
     End Sub
-
     Private Sub РаботиВExcelФайл(ByVal nameExcel As String)
         Dim xlApp As Object = Nothing
         Dim wb As Object = Nothing
@@ -1086,7 +1113,6 @@ Public Class Кабелен_Журнал
             End If
         End Try
     End Sub
-
     Private Sub ВмъкниРедТоковКръг(ByVal wsЖурнал As Object,
                                     ByVal ред As Integer,
                                     ByVal номерТоковКръг As String)
@@ -1188,4 +1214,224 @@ Public Class Кабелен_Журнал
         ОсвободиCOM(област)
     End Sub
 
+    ' Буфер за натрупаните редове на кабелния журнал (преди експорт към Excel)
+    Public Shared БуферТК As New List(Of ЗаписСегментТК)()
+
+    ' Речник за разклонителните кутии: НомерТК -> (Ключ2D_или_ObjectId -> "РК1", "РК2", ...)
+    Public Shared РечникРКПоТК As New Dictionary(Of String, Dictionary(Of String, String))(StringComparer.OrdinalIgnoreCase)
+
+    <CommandMethod("ТК_ДОБАВИ")>
+    Public Sub ТК_ДОБАВИ()
+        Dim doc As Document = Application.DocumentManager.MdiActiveDocument
+        If doc Is Nothing Then Return
+        Dim ed As Editor = doc.Editor
+
+        ' 1. Номер на токов кръг (напр. ТК1, ТК2) и име на таблото за първия ред
+        Dim номерТК As String = ЗаявиНомерТК(ed)
+        If String.IsNullOrWhiteSpace(номерТК) Then Return
+
+        Dim имеТабло As String = ЗаявиИмеТабло(ed)
+        If String.IsNullOrWhiteSpace(имеТабло) Then Return
+
+        ' 2. Извикване на NUMBER_FIRE_LOOP() и гарантиране, че startSeg е на индекс 0
+        Dim fireCmd As New FireLoopCommands()
+        Dim сегменти As List(Of СегментТрасе) = fireCmd.NUMBER_FIRE_LOOP()
+        If сегменти Is Nothing OrElse сегменти.Count = 0 OrElse fireCmd.startSeg Is Nothing Then
+            ed.WriteMessage(vbLf & "Не е разпознат контур или липсва начален сегмент.")
+            Return
+        End If
+
+        НормализирайНачаленСегмент(сегменти, fireCmd.startSeg)
+
+        ' 3. Проверка за повторно маркирано начало на същия ТК
+        Dim ключНачало As String = ИзчислиКанониченКлюч(fireCmd.startSeg, fireCmd.LoopTolerance)
+        If ВечеИмаНачалоЗаТК(номерТК, fireCmd.startSeg, ключНачало) Then
+            ed.WriteMessage(vbLf & $"Началото на {номерТК} вече е добавено в журнала. Операцията е спряна.")
+            Return
+        End If
+
+        ' 4. Зареждане/инициализиране на речника за РК за конкретния ТК
+        Dim картаРК As Dictionary(Of String, String) = ПолучиКартаРКЗаТК(номерТК)
+        Dim следващНомерРК As Integer = ИзчислиСледващНомерРК(картаРК)
+
+        ' 5. Изграждане на редовете (първият започва от таблото; краят винаги е блок или РКn)
+        Dim новиЗаписи As New List(Of ЗаписСегментТК)()
+        Dim съществуващиРебраВТК As New HashSet(Of String)(
+            БуферТК.Where(Function(z) String.Equals(z.НомерТК, номерТК, StringComparison.OrdinalIgnoreCase)) _
+                   .Select(Function(z) z.КанониченКлючРебро),
+            StringComparer.Ordinal
+        )
+
+        For i As Integer = 0 To сегменти.Count - 1
+            Dim seg As СегментТрасе = сегменти(i)
+            If seg Is Nothing Then Continue For
+
+            Dim крайВъзел As ВъзелРезолюция = РазпознайВъзел2D(
+                seg.EndPoint,
+                fireCmd.BlockTolerance,
+                fireCmd.LoopTolerance,
+                картаРК,
+                следващНомерРК
+            )
+
+            Dim началоВъзел As ВъзелРезолюция
+            If i = 0 Then
+                ' Първи ред на ТК: началото е таблото (без да показваме координати в журнала)
+                началоВъзел = New ВъзелРезолюция With {
+                    .Текст = имеТабло,
+                    .Ключ = New КлючВъзел2D With {
+                        .Вид = "ТАБЛО",
+                        .Идентификатор = имеТабло.Trim().ToUpperInvariant()
+                    }
+                }
+            Else
+                началоВъзел = РазпознайВъзел2D(
+                    seg.StartPoint,
+                    fireCmd.BlockTolerance,
+                    fireCmd.LoopTolerance,
+                    картаРК,
+                    следващНомерРК
+                )
+            End If
+
+            Dim запис As New ЗаписСегментТК With {
+                .НомерТК = номерТК,
+                .СегментId = seg.ObjectId,
+                .Дължина = ИзчислиДължина2D(seg),
+                .НачалоТекст = началоВъзел.Текст,
+                .КрайТекст = крайВъзел.Текст,
+                .НачалоКлюч = началоВъзел.Ключ,
+                .КрайКлюч = крайВъзел.Ключ
+            }
+
+            ' Дедупликация на вече добавен участък в рамките на същия ТК
+            If съществуващиРебраВТК.Contains(запис.КанониченКлючРебро) Then
+                Continue For
+            End If
+
+            съществуващиРебраВТК.Add(запис.КанониченКлючРебро)
+            новиЗаписи.Add(запис)
+        Next
+
+        ' 6. Запис в буфера
+        If новиЗаписи.Count = 0 Then
+            ed.WriteMessage(vbLf & $"Няма нови сегменти за добавяне към {номерТК}.")
+            Return
+        End If
+
+        БуферТК.AddRange(новиЗаписи)
+        ed.WriteMessage(vbLf & $"Добавени {новиЗаписи.Count} реда към {номерТК} (общо в буфера: {БуферТК.Count}).")
+    End Sub
+
+    Private Sub НормализирайНачаленСегмент(сегменти As List(Of СегментТрасе), startSeg As СегментТрасе)
+        сегменти.RemoveAll(Function(s) s Is Nothing OrElse
+                                  (s.ObjectId = startSeg.ObjectId AndAlso s.SegmentIndex = startSeg.SegmentIndex))
+        сегменти.Insert(0, startSeg)
+
+        ' Почистване на останали дубликати по (ObjectId, SegmentIndex)
+        Dim видяни As New HashSet(Of String)(StringComparer.Ordinal)
+        Dim уникални As New List(Of СегментТрасе)(сегменти.Count)
+        For Each s In сегменти
+            Dim k As String = $"{s.ObjectId.Handle.Value}_{s.SegmentIndex}"
+            If видяни.Add(k) Then
+                уникални.Add(s)
+            End If
+        Next
+        сегменти.Clear()
+        сегменти.AddRange(уникални)
+    End Sub
+
+    Private Function ВечеИмаНачалоЗаТК(номерТК As String, startSeg As СегментТрасе, ключНачало As String) As Boolean
+        Return БуферТК.Any(
+            Function(z) String.Equals(z.НомерТК, номерТК, StringComparison.OrdinalIgnoreCase) AndAlso
+                       (z.СегментId = startSeg.ObjectId OrElse
+                        String.Equals(z.КанониченКлючРебро, ключНачало, StringComparison.Ordinal))
+        )
+    End Function
+
+    Private Function ПолучиКартаРКЗаТК(номерТК As String) As Dictionary(Of String, String)
+        Dim карта As Dictionary(Of String, String) = Nothing
+        If Not РечникРКПоТК.TryGetValue(номерТК, карта) Then
+            карта = New Dictionary(Of String, String)(StringComparer.Ordinal)
+            РечникРКПоТК(номерТК) = карта
+        End If
+        Return карта
+    End Function
+
+    Private Function ИзчислиСледващНомерРК(картаРК As Dictionary(Of String, String)) As Integer
+        Dim maxNum As Integer = 0
+        For Each име In картаРК.Values
+            If име.StartsWith("РК", StringComparison.OrdinalIgnoreCase) Then
+                Dim n As Integer
+                If Integer.TryParse(име.Substring(2), n) AndAlso n > maxNum Then
+                    maxNum = n
+                End If
+            End If
+        Next
+        Return maxNum + 1
+    End Function
+
+    Private Function РазпознайВъзел2D(pt As Point3d,
+                                      blockTol As Double,
+                                      loopTol As Double,
+                                      картаРК As Dictionary(Of String, String),
+                                      ByRef следващНомерРК As Integer) As ВъзелРезолюция
+        ' 1. Приоритет: блок от индекса в XY (без Z шум)
+        ' TODO: свържи към реалния индексЕлектро (ObjectId + име/адрес на блока)
+        Dim намеренБлокId As ObjectId = ObjectId.Null
+        Dim имеБлок As String = Nothing
+
+        If Not намеренБлокId.IsNull AndAlso Not String.IsNullOrWhiteSpace(имеБлок) Then
+            Return New ВъзелРезолюция With {
+                .Текст = имеБлок,
+                .Ключ = New КлючВъзел2D With {
+                    .Вид = "БЛОК",
+                    .Идентификатор = намеренБлокId.ToString()
+                }
+            }
+        End If
+
+        ' 2. Резервен вариант (и правило „не може да няма нищо на края“): РКn в речника за ТК
+        Dim ключРК As КлючВъзел2D = КлючВъзел2D.ОтТочка2D(pt, loopTol)
+        Dim имеРК As String = Nothing
+        If Not картаРК.TryGetValue(ключРК.Идентификатор, имеРК) Then
+            имеРК = $"РК{следващНомерРК}"
+            следващНомерРК += 1
+            картаРК(ключРК.Идентификатор) = имеРК
+        End If
+
+        Return New ВъзелРезолюция With {
+            .Текст = имеРК,
+            .Ключ = ключРК
+        }
+    End Function
+
+    Private Function ИзчислиКанониченКлюч(seg As СегментТрасе, tol As Double) As String
+        Dim k1 As КлючВъзел2D = КлючВъзел2D.ОтТочка2D(seg.StartPoint, tol)
+        Dim k2 As КлючВъзел2D = КлючВъзел2D.ОтТочка2D(seg.EndPoint, tol)
+        Dim a As String = $"{k1.Вид}:{k1.Идентификатор}"
+        Dim b As String = $"{k2.Вид}:{k2.Идентификатор}"
+        If String.CompareOrdinal(a, b) <= 0 Then Return $"{a}|{b}"
+        Return $"{b}|{a}"
+    End Function
+
+    Private Function ИзчислиДължина2D(seg As СегментТрасе) As Double
+        Dim p1 As New Point2d(seg.StartPoint.X, seg.StartPoint.Y)
+        Dim p2 As New Point2d(seg.EndPoint.X, seg.EndPoint.Y)
+        Return p1.GetDistanceTo(p2)
+    End Function
+
+    Private Function ЗаявиНомерТК(ed As Editor) As String
+        Dim po As New PromptStringOptions(vbLf & "Номер на токов кръг (напр. ТК1): ") With {.AllowSpaces = False}
+        Dim pr As PromptResult = ed.GetString(po)
+        If pr.Status <> PromptStatus.OK Then Return Nothing
+        Return pr.StringResult.Trim()
+    End Function
+
+    Private Function ЗаявиИмеТабло(ed As Editor) As String
+        Dim po As New PromptStringOptions(vbLf & "Име на табло за начало на ТК: ") With {.AllowSpaces = True}
+        Dim pr As PromptResult = ed.GetString(po)
+        If pr.Status <> PromptStatus.OK Then Return Nothing
+        Return pr.StringResult.Trim()
+    End Function
 End Class

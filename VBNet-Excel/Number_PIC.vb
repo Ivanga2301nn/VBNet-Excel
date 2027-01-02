@@ -53,7 +53,7 @@ Public Class FireLoopCommands
     End Structure
     <CommandMethod("FIRE_LOOP")>
     Public Sub FIRE_LOOP()
-        Dim нещо = NUMBER_FIRE_LOOP()
+        NUMBER_FIRE_LOOP()
     End Sub
     Public Function NUMBER_FIRE_LOOP() As List(Of СегментТрасе)
         Dim doc As Document = Application.DocumentManager.MdiActiveDocument

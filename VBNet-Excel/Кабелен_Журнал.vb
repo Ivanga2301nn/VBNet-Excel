@@ -1,5 +1,6 @@
 ﻿Imports System
 Imports System.Collections.Generic
+Imports System.Globalization
 Imports System.IO
 Imports System.Linq
 Imports System.Runtime.InteropServices
@@ -12,13 +13,8 @@ Imports Autodesk.AutoCAD.Runtime
 Imports Microsoft.Office.Interop
 
 Public Class Кабелен_Журнал
-
     Private Const СЛОЙ_ЕЛЕКТРО As String = "ELEKTRO"
     Dim cu As CommonUtil = New CommonUtil()
-    Public Structure ВъзелРезолюция
-        Public Property Текст As String
-        Public Property Ключ As КлючВъзел2D
-    End Structure
     Public Structure КлючВъзел2D
         Public Property Вид As String           ' "ТАБЛО", "БЛОК", "РК"
         Public Property Идентификатор As String  ' ObjectId.ToString() или квантуван "X_Y"
@@ -33,47 +29,6 @@ Public Class Кабелен_Журнал
         }
         End Function
     End Structure
-    Public Class ЗаписСегментТК
-        Public Property НомерТК As String
-        Public Property СегментId As ObjectId
-        Public Property Дължина As Double
-
-        Public Property НачалоТекст As String          ' Напр. "ГРТ" или "Д1"
-        Public Property КрайТекст As String            ' Винаги блок или "Дk"
-
-        Public Property НачалоКлюч As КлючВъзел2D
-        Public Property КрайКлюч As КлючВъзел2D
-
-        ' Неориентиран ключ за засичане на вече добавен участък между две кутии/възли
-        Public ReadOnly Property КанониченКлючРебро As String
-            Get
-                Dim a As String = $"{НачалоКлюч.Вид}:{НачалоКлюч.Идентификатор}"
-                Dim b As String = $"{КрайКлюч.Вид}:{КрайКлюч.Идентификатор}"
-                If String.CompareOrdinal(a, b) <= 0 Then
-                    Return $"{a}|{b}"
-                End If
-                Return $"{b}|{a}"
-            End Get
-        End Property
-    End Class
-    ''' <summary>
-    ''' Един участък от веригата на токовия кръг (ред в журнала).
-    ''' </summary>
-    Public Class ЗаписУчастък
-        Public Property НомерТК As String           ' Означение на токовия кръг (напр. О 12, 15, ТК1).
-        Public Property ОтВъзел As String           ' Начален възел на участъка (напр. РТ, РК-114, Лампа 1).
-        Public Property ДоВъзел As String           ' Краен възел на участъка (напр. РК-114, Ключ-114, Лампа 2).
-        Public Property Дължина As Double           ' Геометрична дължина на участъка от чертежа (в единиците на DWG).
-        Public Property ТипЛиния As String          ' Тип на линията / Linetype от AutoCAD (напр. Continuous, HIDDEN, DASHED).
-        Public Property Слой As String              ' Слой на контура в AutoCAD (напр. EL_*).
-    End Class
-    ''' <summary>
-    ''' Събран токов кръг в буфера за текущата сесия.
-    ''' </summary>
-    Public Class ЗаписТоковКръг
-        Public Property НомерТК As String                           ' Уникален код/номер на токовия кръг в буфера.
-        Public Property Участъци As New List(Of ЗаписУчастък)()     ' Подреден списък от кабелни участъци на ТК.
-    End Class
     Private Enum ВидВъзел
         Неизвестен                                  ' Неопределен вид обект.
         РазклонениеDonut                            ' Разклонителна кутия / възел, обозначен с Donut.
@@ -88,304 +43,6 @@ Public Class Кабелен_Журнал
         Public Property Позиция As Point3d           ' Точка на вмъкване (или център на Donut).
         Public Property Handle As String             ' AutoCAD Handle на обекта.
     End Class
-    Private Shared Function ОпределиНомерТК(db As Database,
-                                          сегменти As List(Of СегментТрасе),
-                                          индексЕлектро As List(Of ОбектЕлектро),
-                                          радиус As Double) As String
-        If db Is Nothing OrElse сегменти Is Nothing OrElse индексЕлектро Is Nothing OrElse индексЕлектро.Count = 0 Then
-            Return "НЕИЗВЕСТЕН"
-        End If
-
-        Dim срещания As New Dictionary(Of String, Integer)(StringComparer.OrdinalIgnoreCase)
-
-        Using tr As Transaction = db.TransactionManager.StartTransaction()
-            For Each seg In сегменти
-                If seg Is Nothing OrElse seg.ObjectId.IsNull Then Continue For
-                Dim curve As Curve = TryCast(tr.GetObject(seg.ObjectId, OpenMode.ForRead), Curve)
-                If curve Is Nothing Then Continue For
-
-                For Each pt In New Point3d() {curve.StartPoint, curve.EndPoint}
-                    Dim найБлизъкБлок As ОбектЕлектро = НамериНайБлизъкЕлектро(pt, индексЕлектро, радиус, толькоБлок:=True)
-                    If найБлизъкБлок IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(найБлизъкБлок.Кръг) Then
-                        Dim ключ As String = найБлизъкБлок.Кръг.Trim()
-                        If срещания.ContainsKey(ключ) Then
-                            срещания(ключ) = срещания(ключ) + 1
-                        Else
-                            срещания(ключ) = 1
-                        End If
-                    End If
-                Next
-            Next
-            tr.Commit()
-        End Using
-
-        If срещания.Count = 0 Then Return "НЕИЗВЕСТЕН"
-
-        Return срещания.OrderByDescending(Function(kv) kv.Value).First().Key
-    End Function
-    ''' <summary>
-    ''' Извършва еднократно индексиране на електрическите обекти,
-    ''' разположени в пространството ModelSpace на текущата база данни
-    ''' на AutoCAD чертежа.
-    ''' 
-    ''' При обхождането се разглеждат само обекти, разположени
-    ''' в слоя, определен чрез константата СЛОЙ_ЕЛЕКТРО.
-    ''' 
-    ''' В индекса се включват два вида обекти:
-    ''' 
-    ''' 1. Електрически блокове (BlockReference):
-    '''    - Определя се стойността на атрибутите КРЪГ и ТАБЛО.
-    '''    - Извлича се информацията за динамичното свойство Visibility.
-    '''    - Записва се позицията на блока.
-    '''    - Записва се неговият Handle като текстов идентификатор.
-    ''' 
-    ''' 2. Разклонения тип Donut (Polyline):
-    '''    - Проверява се дали полилинията отговаря на критериите
-    '''      за Donut чрез функцията ЕDonut.
-    '''    - Определя се геометричният център на обекта въз основа
-    '''      на неговите геометрични граници (GeometricExtents).
-    '''    - Записва се позицията на центъра и Handle на полилинията.
-    ''' 
-    ''' За всеки разпознат обект се създава отделен екземпляр
-    ''' на ОбектЕлектро, който се добавя към резултатната колекция.
-    ''' 
-    ''' Цялото извличане на информация от базата данни се извършва
-    ''' в рамките на една транзакция, като обектите се отварят
-    ''' само за четене. След приключване на обхождането транзакцията
-    ''' се потвърждава.
-    ''' 
-    ''' Полученият списък представлява предварително подготвен индекс,
-    ''' който може да се използва при последващи пространствени
-    ''' търсения на най-близък електрически обект, без да се налага
-    ''' повторно обхождане на целия ModelSpace за всяка отделна точка.
-    ''' 
-    ''' Ако не бъде подадена валидна база данни, функцията връща
-    ''' празна колекция. Същият резултат се получава и когато
-    ''' в зададения слой не бъдат намерени подходящи обекти.
-    ''' </summary>
-    ''' <param name="db">
-    ''' База данни на AutoCAD чертежа (Database), от която се извличат
-    ''' електрическите блокове и разклонителните обекти Donut.
-    ''' </param>
-    ''' <returns>
-    ''' Списък от обекти тип ОбектЕлектро, съдържащ информация
-    ''' за всички разпознати електрически блокове и Donut обекти
-    ''' в слоя СЛОЙ_ЕЛЕКТРО.
-    ''' При липса на входна база данни или на подходящи обекти
-    ''' връща празен списък.
-    ''' </returns>
-    Private Shared Function ИндексирайЕлектро(db As Database) As List(Of ОбектЕлектро)
-
-        ' Създава резултатната колекция, в която ще се съхраняват
-        ' всички разпознати електрически обекти.
-        ' Всеки елемент представлява самостоятелен запис от тип
-        ' ОбектЕлектро с информация за вида, позицията и идентификатора
-        ' на съответния обект, както и допълнителните му атрибути.
-        Dim резултат As New List(Of ОбектЕлектро)()
-
-        ' Проверява дали е подадена валидна база данни.
-        ' Ако db е Nothing, не може да бъде осъществен достъп
-        ' до таблиците и обектите на чертежа.
-        ' В този случай функцията връща създадената празна колекция.
-        If db Is Nothing Then Return резултат
-
-        ' Стартира транзакция за достъп до обектите в базата данни.
-        ' Всички извличания на информация и отваряния на обекти
-        ' в следващия код се извършват в рамките на тази транзакция.
-        ' Блокът Using гарантира освобождаването на транзакцията
-        ' при излизане от него.
-        Using tr As Transaction = db.TransactionManager.StartTransaction()
-
-            ' Отваря BlockTable на чертежа в режим само за четене.
-            ' BlockTable съдържа записите за всички дефинирани блокове
-            ' в базата данни, включително ModelSpace и PaperSpace.
-            ' TryCast преобразува получения DBObject до BlockTable.
-            Dim bt As BlockTable = TryCast(tr.GetObject(db.BlockTableId, OpenMode.ForRead), BlockTable)
-
-            ' Получава записа на ModelSpace от BlockTable.
-            ' ModelSpace представлява основното пространство на чертежа,
-            ' в което се намират разглежданите графични обекти.
-            ' Записът се отваря само за четене и се преобразува
-            ' до BlockTableRecord.
-            Dim ms As BlockTableRecord = TryCast(tr.GetObject(bt(BlockTableRecord.ModelSpace), OpenMode.ForRead), BlockTableRecord)
-
-            ' Обхожда последователно всички обекти, регистрирани
-            ' в ModelSpace. Всеки елемент от колекцията представлява
-            ' ObjectId на отделен обект в базата данни на чертежа.
-            For Each id As ObjectId In ms
-
-                ' Отваря текущия обект чрез неговия ObjectId
-                ' в режим само за четене и се опитва да го преобразува
-                ' до общия тип Entity.
-                ' Това позволява последваща проверка на конкретния
-                ' вид на графичния обект.
-                Dim ent As Entity = TryCast(tr.GetObject(id, OpenMode.ForRead), Entity)
-
-                ' Ако обектът не може да бъде преобразуван до Entity,
-                ' той не участва в индексирането и се преминава
-                ' към следващия елемент от ModelSpace.
-                If ent Is Nothing Then Continue For
-
-                ' Проверява дали текущият обект принадлежи към слоя
-                ' СЛОЙ_ЕЛЕКТРО.
-                ' Сравнението не прави разлика между главни и малки букви.
-                ' Всички обекти от останалите слоеве се пропускат,
-                ' тъй като не са част от разглеждания електрически индекс.
-                If Not String.Equals(ent.Layer, СЛОЙ_ЕЛЕКТРО, StringComparison.OrdinalIgnoreCase) Then Continue For
-
-                ' ---------------------------------------------------------
-                ' ОБРАБОТКА НА ЕЛЕКТРИЧЕСКИ БЛОКОВЕ
-                ' ---------------------------------------------------------
-
-                ' Проверява дали текущият обект е от тип BlockReference.
-                ' Това са вмъкнати екземпляри на блокове в чертежа,
-                ' от които се извличат атрибутите и информацията
-                ' за динамичното свойство Visibility.
-                If TypeOf ent Is BlockReference Then
-
-                    ' Преобразува общия Entity до BlockReference,
-                    ' за да получи достъп до специфичните свойства
-                    ' и методи на вмъкнатия блок.
-                    Dim br As BlockReference = DirectCast(ent, BlockReference)
-
-                    ' Подготвя променлива за съхраняване на стойността
-                    ' на атрибута КРЪГ от текущия електрически блок.
-                    ' Първоначалната стойност е празен низ.
-                    Dim кръг As String = String.Empty
-
-                    ' Подготвя променлива за съхраняване на стойността
-                    ' на атрибута ТАБЛО от текущия електрически блок.
-                    ' Първоначалната стойност е празен низ.
-                    Dim табло As String = String.Empty
-
-                    ' Извлича стойностите на атрибутите КРЪГ и ТАБЛО
-                    ' от текущия блок.
-                    ' Получените данни се записват в подадените променливи
-                    ' кръг и табло.
-                    ' Използва се текущата транзакция за достъп
-                    ' до необходимата информация в базата данни.
-                    ПрочетиАтрибутиКръгТабло(br, tr, кръг, табло)
-
-                    ' Създава нов запис за електрическия блок
-                    ' в общата структура на индекса ОбектЕлектро.
-                    Dim обектБлок As New ОбектЕлектро()
-
-                    ' Определя вида на текущия обект като електрически блок.
-                    ' Тази информация позволява по-късно разграничаване
-                    ' на блоковете от останалите видове електрически обекти.
-                    обектБлок.Вид = ВидВъзел.БлокЕлектро
-
-                    ' Записва извлечената стойност на атрибута КРЪГ.
-                    обектБлок.Кръг = кръг
-
-                    ' Записва извлечената стойност на атрибута ТАБЛО.
-                    обектБлок.Табло = табло
-
-                    ' Извлича и записва стойността на динамичното свойство
-                    ' Visibility на блока.
-                    ' Информацията се получава чрез отделната функция
-                    ' ПрочетиVisibility.
-                    обектБлок.Visibility = ПрочетиVisibility(br)
-
-                    ' Записва пространствената позиция на блока.
-                    ' Използва се свойството Position на BlockReference,
-                    ' което представлява точката на вмъкване на блока.
-                    ' Тази позиция впоследствие се използва при
-                    ' пространственото търсене на най-близък електрообект.
-                    обектБлок.Позиция = br.Position
-
-                    ' Извлича Handle на блока и го преобразува в текст.
-                    ' Handle служи като идентификатор на конкретния
-                    ' графичен обект в чертежа и се използва за неговото
-                    ' разпознаване при последваща обработка.
-                    обектБлок.Handle = br.Handle.ToString()
-
-                    ' Добавя напълно попълнения запис за електрическия
-                    ' блок към общата резултатна колекция.
-                    резултат.Add(обектБлок)
-
-                    ' ---------------------------------------------------------
-                    ' ОБРАБОТКА НА РАЗКЛОНЕНИЯ ТИП DONUT
-                    ' ---------------------------------------------------------
-
-                    ' Ако текущият обект не е BlockReference, проверява
-                    ' дали представлява Polyline.
-                    ' В този случай се търсят полилинии, които отговарят
-                    ' на критериите за разклонителен обект тип Donut.
-                ElseIf TypeOf ent Is Polyline Then
-
-                    ' Преобразува общия Entity до Polyline,
-                    ' за да може да бъде подаден на функцията ЕDonut
-                    ' и да бъдат използвани геометричните му свойства.
-                    Dim pl As Polyline = DirectCast(ent, Polyline)
-
-                    ' Проверява дали текущата полилиния представлява
-                    ' обект от тип Donut съгласно логиката на функцията ЕDonut.
-                    ' Само полилинии, преминали тази проверка,
-                    ' се включват в електрическия индекс.
-                    If ЕDonut(pl) Then
-
-                        ' Извлича геометричните граници на полилинията.
-                        ' GeometricExtents връща тримерна ограничителна
-                        ' област (Extents3d), определена от минималните
-                        ' и максималните координати на обекта.
-                        ' Тези координати се използват за изчисляване
-                        ' на приблизителния център на геометричните граници.
-                        Dim ext As Extents3d = pl.GeometricExtents
-
-                        ' Изчислява центъра на ограничителната област
-                        ' на Donut обекта.
-                        ' За всяка координатна ос се намира средната
-                        ' стойност между минималната и максималната
-                        ' координата на геометричните граници.
-                        ' Получената точка се използва като позиция
-                        ' на разклонителния обект при последващото търсене.
-                        Dim център As New Point3d(
-                            0.5 * (ext.MinPoint.X + ext.MaxPoint.X),
-                            0.5 * (ext.MinPoint.Y + ext.MaxPoint.Y),
-                            0.5 * (ext.MinPoint.Z + ext.MaxPoint.Z))
-
-                        ' Създава нов запис в електрическия индекс
-                        ' за разпознатия Donut обект.
-                        Dim обектDonut As New ОбектЕлектро()
-
-                        ' Определя вида на обекта като разклонение Donut.
-                        ' Тази стойност позволява при последваща обработка
-                        ' да бъде разграничен от обикновените електрически
-                        ' блокове и да се приложи специфична логика за РК.
-                        обектDonut.Вид = ВидВъзел.РазклонениеDonut
-
-                        ' Записва изчисления център на геометричните
-                        ' граници като позиция на разклонителния обект.
-                        обектDonut.Позиция = център
-
-                        ' Извлича Handle на полилинията и го преобразува
-                        ' в текстов идентификатор.
-                        ' Той позволява конкретният Donut обект да бъде
-                        ' разпознаван при последваща обработка,
-                        ' включително при присвояване на пореден номер.
-                        обектDonut.Handle = pl.Handle.ToString()
-
-                        ' Добавя новия разклонителен обект
-                        ' към общата резултатна колекция.
-                        резултат.Add(обектDonut)
-
-                    End If
-                End If
-            Next
-
-            ' Потвърждава транзакцията след приключване на обхождането.
-            ' Всички операции в тази процедура са извършени в режим
-            ' само за четене, така че не се цели промяна на графичните
-            ' обекти в чертежа, а успешно приключване на транзакцията.
-            tr.Commit()
-        End Using
-
-        ' Връща създадения индекс с всички разпознати електрически
-        ' блокове и Donut обекти от слоя СЛОЙ_ЕЛЕКТРО.
-        Return резултат
-
-    End Function
     Private Shared Sub ПрочетиАтрибутиКръгТабло(br As BlockReference,
                                                  tr As Transaction,
                                                  ByRef кръг As String,
@@ -1197,5 +854,230 @@ Public Class Кабелен_Журнал
         End With
         ОсвободиCOM(област)
     End Sub
+    ''' <summary>
+    ''' Един участък от веригата на токовия кръг (ред в журнала).
+    ''' Запазва съвместимостта с текущия Excel експорт и добавя Слой/ТипЛиния + следи за произход (без ObjectId).
+    ''' </summary>
+    Public Class ЗаписУчастък
+        Public Property НомерТК As String
+        Public Property ОтВъзел As String
+        Public Property ДоВъзел As String
+        Public Property Дължина As Double
+        Public Property ТипЛиния As String
+        Public Property Слой As String
+
+        ' Текстови следи за междучертежова работа и дедупликация (без ObjectId)
+        Public Property ИзточникDWG As String
+        Public Property Handle As String
+        Public Property КанониченКлючРебро As String
+    End Class
+    ''' <summary>
+    ''' Събран токов кръг в буфера за текущата сесия.
+    ''' </summary>
+    Public Class ЗаписТоковКръг
+        Public Property НомерТК As String
+        Public Property Участъци As New List(Of ЗаписУчастък)()
+        Public Property Експортиран As Boolean
+        Public Property ПоследенИзточникDWG As String
+
+        Public ReadOnly Property ОбщаДължина As Double
+            Get
+                Return Участъци.Sum(Function(u) u.Дължина)
+            End Get
+        End Property
+    End Class
+    ''' <summary>
+    ''' Пер-кръг състояние за разклонителни кутии (РК1, РК2...) и дедупликация на ребра.
+    ''' </summary>
+    Public Class СъстояниеКръгТК
+        Public Property Запис As ЗаписТоковКръг
+        Public Property РкРечник As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)
+        Public Property РкБрояч As Integer = 0
+        Public Property ДобавениКлючове As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+    End Class
+    ''' <summary>
+    ''' Сесиен буфер за токовите кръгове (оцелява при смяна на чертеж; без ObjectId).
+    ''' </summary>
+    Public NotInheritable Class БуферТК
+        Private Shared ReadOnly _lockObj As New Object()
+        Private Shared ReadOnly _записиПоКръг As New Dictionary(Of String, СъстояниеКръгТК)(StringComparer.OrdinalIgnoreCase)
+        Private Sub New()
+        End Sub
+
+        Public Shared Function НормализирайНомерТК(номерТК As String) As String
+            If String.IsNullOrWhiteSpace(номерТК) Then Return "НЕИЗВЕСТЕН"
+            Return номерТК.Trim().ToUpperInvariant()
+        End Function
+
+        Public Shared Function ТекущИзточникDWG() As String
+            Dim doc = Application.DocumentManager.MdiActiveDocument
+            If doc Is Nothing Then Return String.Empty
+            Return If(String.IsNullOrWhiteSpace(doc.Name), "UNSAVED_DWG", doc.Name)
+        End Function
+
+        Public Shared Function ПостройКлючСегмент(източникDwg As String, handleStr As String, канониченКлючРебро As String) As String
+            Dim dwgPart = If(източникDwg, String.Empty).Trim().ToUpperInvariant()
+            Dim hPart = If(handleStr, String.Empty).Trim().ToUpperInvariant()
+            Dim edgePart = If(канониченКлючРебро, String.Empty).Trim().ToUpperInvariant()
+            Return $"{dwgPart}|{hPart}|{edgePart}"
+        End Function
+
+        Public Shared Function ВземиИлиСъздайСъстояние(номерТК As String) As СъстояниеКръгТК
+            Dim key = НормализирайНомерТК(номерТК)
+            SyncLock _lockObj
+                Dim state As СъстояниеКръгТК = Nothing
+                If Not _записиПоКръг.TryGetValue(key, state) Then
+                    state = New СъстояниеКръгТК With {
+                        .Запис = New ЗаписТоковКръг With {.НомерТК = key}
+                    }
+                    _записиПоКръг(key) = state
+                End If
+                Return state
+            End SyncLock
+        End Function
+
+        Public Shared Function ВземиКръговеЗаЕкспорт(Optional самоНеекспортирани As Boolean = False) As List(Of ЗаписТоковКръг)
+            SyncLock _lockObj
+                Dim query = _записиПоКръг.Values.Select(Function(s) s.Запис)
+                If самоНеекспортирани Then
+                    query = query.Where(Function(z) Not z.Експортиран)
+                End If
+                Return query.ToList()
+            End SyncLock
+        End Function
+
+        Public Shared Function ВземиИлиСъздайРК(номерТК As String, coordKey2D As String) As String
+            Dim key = НормализирайНомерТК(номерТК)
+            SyncLock _lockObj
+                Dim state = ВземиИлиСъздайСъстояние(key)
+                Dim rkName As String = Nothing
+                If state.РкРечник.TryGetValue(coordKey2D, rkName) Then
+                    Return rkName
+                End If
+
+                state.РкБрояч += 1
+                rkName = "РК" & state.РкБрояч.ToString(CultureInfo.InvariantCulture)
+                state.РкРечник(coordKey2D) = rkName
+                Return rkName
+            End SyncLock
+        End Function
+
+        ''' <summary>
+        ''' Долепя недублирани участъци към съществуващ или нов кръг в буфера (поддържа разпокъсани кръгове между DWG).
+        ''' </summary>
+        Public Shared Function ДобавиИлиДолепиУчастъци(
+            номерТК As String,
+            участъци As IEnumerable(Of ЗаписУчастък),
+            Optional източникDwg As String = Nothing
+        ) As Integer
+            Dim key = НормализирайНомерТК(номерТК)
+            Dim dwg = If(String.IsNullOrWhiteSpace(източникDwg), ТекущИзточникDWG(), източникDwg.Trim())
+            Dim добавени As Integer = 0
+
+            SyncLock _lockObj
+                Dim state = ВземиИлиСъздайСъстояние(key)
+                state.Запис.ПоследенИзточникDWG = dwg
+
+                If участъци Is Nothing Then Return 0
+
+                For Each u In участъци
+                    If u Is Nothing Then Continue For
+                    u.НомерТК = key
+                    If String.IsNullOrWhiteSpace(u.ИзточникDWG) Then u.ИзточникDWG = dwg
+
+                    Dim dedupKey = ПостройКлючСегмент(u.ИзточникDWG, u.Handle, u.КанониченКлючРебро)
+                    If Not String.IsNullOrWhiteSpace(u.Handle) OrElse Not String.IsNullOrWhiteSpace(u.КанониченКлючРебро) Then
+                        If Not state.ДобавениКлючове.Add(dedupKey) Then
+                            Continue For
+                        End If
+                    End If
+
+                    state.Запис.Участъци.Add(u)
+                    добавени += 1
+                Next
+
+                If добавени > 0 Then
+                    state.Запис.Експортиран = False
+                End If
+            End SyncLock
+
+            Return добавени
+        End Function
+
+        ''' <summary>
+        ''' Пълно презаписване на конкретен кръг (и нулиране на неговия РК речник/брояч).
+        ''' </summary>
+        Public Shared Sub ЗамениКръг(номерТК As String, участъци As IEnumerable(Of ЗаписУчастък), Optional източникDwg As String = Nothing)
+            Dim key = НормализирайНомерТК(номерТК)
+            Dim dwg = If(String.IsNullOrWhiteSpace(източникDwg), ТекущИзточникDWG(), източникDwg.Trim())
+
+            SyncLock _lockObj
+                Dim fresh As New СъстояниеКръгТК With {
+                    .Запис = New ЗаписТоковКръг With {
+                        .НомерТК = key,
+                        .ПоследенИзточникDWG = dwg
+                    }
+                }
+
+                If участъци IsNot Nothing Then
+                    For Each u In участъци
+                        If u Is Nothing Then Continue For
+                        u.НомерТК = key
+                        If String.IsNullOrWhiteSpace(u.ИзточникDWG) Then u.ИзточникDWG = dwg
+
+                        Dim dedupKey = ПостройКлючСегмент(u.ИзточникDWG, u.Handle, u.КанониченКлючРебро)
+                        If Not String.IsNullOrWhiteSpace(u.Handle) OrElse Not String.IsNullOrWhiteSpace(u.КанониченКлючРебро) Then
+                            fresh.ДобавениКлючове.Add(dedupKey)
+                        End If
+                        fresh.Запис.Участъци.Add(u)
+                    Next
+                End If
+
+                _записиПоКръг(key) = fresh
+            End SyncLock
+        End Sub
+
+        Public Shared Sub МаркирайКатоЕкспортирани(кръгове As IEnumerable(Of ЗаписТоковКръг))
+            If кръгове Is Nothing Then Return
+            SyncLock _lockObj
+                For Each z In кръгове
+                    If z Is Nothing Then Continue For
+                    Dim key = НормализирайНомерТК(z.НомерТК)
+                    Dim state As СъстояниеКръгТК = Nothing
+                    If _записиПоКръг.TryGetValue(key, state) Then
+                        state.Запис.Експортиран = True
+                    End If
+                Next
+            End SyncLock
+        End Sub
+
+        Public Shared Sub ИзчистиКръг(номерТК As String)
+            Dim key = НормализирайНомерТК(номерТК)
+            SyncLock _lockObj
+                _записиПоКръг.Remove(key)
+            End SyncLock
+        End Sub
+
+        Public Shared Sub ИзчистиВсички()
+            SyncLock _lockObj
+                _записиПоКръг.Clear()
+            End SyncLock
+        End Sub
+
+        ' Помощен метод за превод на Handle -> ObjectId само при нужда в активната Database
+        Public Shared Function ОпитайObjectIdПоHandle(db As Database, handleHex As String, ByRef objectId As ObjectId) As Boolean
+            objectId = ObjectId.Null
+            If db Is Nothing OrElse String.IsNullOrWhiteSpace(handleHex) Then Return False
+            Try
+                Dim h = New Handle(Convert.ToInt64(handleHex.Trim(), 16))
+                Return db.TryGetObjectId(h, objectId)
+            Catch
+                Return False
+            End Try
+        End Function
+    End Class
+
+
+
 
 End Class

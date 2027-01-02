@@ -455,7 +455,7 @@ Public Class Кабелен_Журнал
             .VerticalAlignment = -4108   ' xlCenter
             With .Font
                 .Name = "Cambria"
-                .Size = 14
+                .Size = 16
                 .Bold = True
             End With
         End With
@@ -560,18 +560,17 @@ Public Class Кабелен_Журнал
             Dim последенРед As Integer = CInt(последенКлетка.Row)
             ОсвободиCOM(последенКлетка)
             ОсвободиCOM(ключоваКолона)
-            ' Ред 1: КАБЕЛЕН ЖУРНАЛ
-            ' Ред 2: ОБЕКТ: ...
-            ' Ред 3: (предстои да уточним заглавията на колоните)
             Dim първиСвободенРед As Integer = If(последенРед < 4, 4, последенРед + 1)
             Dim текущРед As Integer = първиСвободенРед
+            Dim nomSeg As Integer = 1
             For Each групаТК In _буферТК
                 ВмъкниРедТоковКръг(wsЖурнал, текущРед, групаТК.НомерТК)
-                текущРед += 1
+                nomSeg = 1
                 For Each кабел In групаТК.Участъци
                     ' ТК_ДОБАВИ     
                     ' ТК_ЕКСПОРТ
-                    Dim НомерТК As String = "Каб. № " & кабел.НомерТК + " / " & текущРед.ToString()
+                    текущРед += 1
+                    Dim НомерТК As String = "Каб. № " & кабел.НомерТК + " / " & nomSeg.ToString()
                     Dim типКабел As String = cu.line_Layer(кабел.Слой)
                     Dim Полагане As String = cu.GET_line_Type(кабел.ТипЛиния, vbFalse)
 
@@ -583,76 +582,34 @@ Public Class Кабелен_Журнал
                                     кабел.Дължина,
                                     типКабел,
                                     Полагане)
-
-                    'Private Sub ЗапишиСегментТК(ByVal wsЖурнал As Object,
-                    '        ByVal ред As Integer,
-                    '        ByVal Означение As String,
-                    '        ByVal Начало As String,
-                    '        ByVal Край As String,
-                    '        ByVal Дължина As Double,
-                    '        ByVal типКабел As String,
-                    '        ByVal Полагане As String
-                    '        )
-
-
-
-
-                    текущРед += 1
+                    nomSeg += 1
                 Next
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-        текущРед += 1
-        Next
-
-        wb.Save()
+                текущРед += 1
+            Next
+            wb.Save()
         Catch ex As System.Exception
-        Dim acDoc As Document = Application.DocumentManager.MdiActiveDocument
-        If acDoc IsNot Nothing Then
-            acDoc.Editor.WriteMessage(vbLf & "Грешка при отваряне на Excel файла: " & ex.Message)
-        End If
+            Dim acDoc As Document = Application.DocumentManager.MdiActiveDocument
+            If acDoc IsNot Nothing Then
+                acDoc.Editor.WriteMessage(vbLf & "Грешка при отваряне на Excel файла: " & ex.Message)
+            End If
         Finally
-        If wsЖурнал IsNot Nothing Then
-            ОсвободиCOM(wsЖурнал)
-        End If
-        If wb IsNot Nothing Then
-            Try
-                wb.Close(False)
-            Catch
-            End Try
-            ОсвободиCOM(wb)
-        End If
-        If xlApp IsNot Nothing Then
-            Try
-                xlApp.Quit()
-            Catch
-            End Try
-            ОсвободиCOM(xlApp)
-        End If
+            If wsЖурнал IsNot Nothing Then
+                ОсвободиCOM(wsЖурнал)
+            End If
+            If wb IsNot Nothing Then
+                Try
+                    wb.Close(False)
+                Catch
+                End Try
+                ОсвободиCOM(wb)
+            End If
+            If xlApp IsNot Nothing Then
+                Try
+                    xlApp.Quit()
+                Catch
+                End Try
+                ОсвободиCOM(xlApp)
+            End If
         End Try
     End Sub
 
@@ -667,7 +624,7 @@ Public Class Кабелен_Журнал
             .VerticalAlignment = -4108   ' xlCenter
             With .Font
                 .Name = "Cambria"
-                .Size = 11
+                .Size = 14
                 .Bold = True
             End With
             With .Interior
@@ -676,9 +633,8 @@ Public Class Кабелен_Журнал
             End With
         End With
         ОсвободиCOM(област)
-
         Dim клетка As Object = wsЖурнал.Range("A" & ред)
-        клетка.Value = "Токов кръг """ & номерТоковКръг & """"
+        клетка.Value = "ТОКОВ КРЪГ """ & номерТоковКръг & """"
         ОсвободиCOM(клетка)
     End Sub
     Private Sub ЗапишиСегментТК(ByVal wsЖурнал As Object,
@@ -754,11 +710,8 @@ Public Class Кабелен_Журнал
                 End With
             End With
             ОсвободиCOM(рамки)
-
         End With
         ОсвободиCOM(област)
     End Sub
-
-
 
 End Class
